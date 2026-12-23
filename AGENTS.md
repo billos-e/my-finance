@@ -4,6 +4,8 @@ My Finance is a fork of [Cashew](https://github.com/jameskokoska/Cashew), a Flut
 
 Keep My Finance changes modular so upstream Cashew changes can still be merged. Never push, open PRs or file issues on `jameskokoska/Cashew`; the `upstream` remote is fetch-only.
 
+Run `flutter test` in `budget/`; database tests use `test/helpers/in_memory_database.dart`. CI is `.github/workflows/ci.yml`.
+
 ## Agent skills
 
 ### Issue tracker
