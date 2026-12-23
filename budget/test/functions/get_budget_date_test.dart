@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/budgetPeriod.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,5 +34,12 @@ void main() {
 
     expect((range.start, range.end),
         (DateTime(2026, 3, 15), DateTime(2026, 4, 14)));
+  });
+
+  test('every Cashew recurrence has a budget cycle of the same name', () {
+    // getBudgetDate converts by name; an upstream addition must be mirrored.
+    for (final r in BudgetReoccurence.values) {
+      expect(BudgetCycle.values.byName(r.name).name, r.name);
+    }
   });
 }

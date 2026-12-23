@@ -6,18 +6,21 @@
 /// value for value, so convert with `BudgetCycle.values.byName(r.name)`.
 enum BudgetCycle { custom, daily, weekly, monthly, yearly }
 
+/// A budget period; `end` is its last day.
+typedef BudgetPeriodRange = ({DateTime start, DateTime end});
+
 /// The budget period containing [date].
 ///
 /// A custom budget returns [startDate]..[endDate]. A recurring budget repeats
 /// every [periodLength] units of [cycle] from [startDate], forwards and
-/// backwards; `end` is the period's last day. A null [cycle] returns
+/// backwards. A null [cycle] returns
 /// [startDate] to one year later. Callers are expected to have normalised
 /// [startDate] to midnight and [periodLength] to at least 1, as
 /// `FinanceDatabase.limitBudgetPeriod` does.
 ///
 /// At exactly midnight on a period's first day, [date] is counted in the
 /// previous period.
-({DateTime start, DateTime end}) budgetPeriodContaining({
+BudgetPeriodRange budgetPeriodContaining({
   required BudgetCycle? cycle,
   required int periodLength,
   required DateTime startDate,
@@ -71,6 +74,6 @@ enum BudgetCycle { custom, daily, weekly, monthly, yearly }
   return (start: startDate, end: _offset(startDate, years: 1));
 }
 
-// Same as the DateTime.justDay extension in functions.dart.
+// Same as the DateTime.justDay extension in functions.dart: drops the time.
 DateTime _offset(DateTime d, {int years = 0, int months = 0, int days = 0}) =>
     DateTime(d.year + years, d.month + months, d.day + days);

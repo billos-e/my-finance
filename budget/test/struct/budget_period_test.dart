@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 // Pins Cashew's current period computation (getBudgetDate). Expected periods
 // are worked out by hand; `end` is the last day of the period.
 void main() {
-  ({DateTime start, DateTime end}) period(
+  BudgetPeriodRange period(
     BudgetCycle? cycle,
     int periodLength,
     DateTime startDate,
