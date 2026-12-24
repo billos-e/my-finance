@@ -1,0 +1,8 @@
+# drift_dev 2.18 (pubspec.lock) would add table managers that Cashew's
+# generated code never had; keep tables.g.dart close to upstream.
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          generate_manager: false

@@ -42,6 +42,7 @@ import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:sliver_tools/sliver_tools.dart';
+import 'package:budget/widgets/watchBudgetPlans.dart';
 
 class BudgetPage extends StatelessWidget {
   const BudgetPage({
@@ -215,6 +216,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
               context,
               EditBudgetLimitsPage(
                 budget: widget.budget,
+                period: budgetRange,
               ),
             );
           },
@@ -227,9 +229,9 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
     DateTimeRange budgetRange = getBudgetDate(widget.budget, dateForRange);
+    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
+        context, widget.budget, budgetRange);
     String pageId = budgetRange.start.millisecondsSinceEpoch.toString() +
         widget.budget.name +
         budgetRange.end.millisecondsSinceEpoch.toString() +
@@ -302,6 +304,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
             if (snapshot.hasData) {
               return TotalSpent(
                 budget: widget.budget,
+                budgetRange: budgetRange,
                 totalSpent: totalSpent,
               );
             } else {
@@ -343,6 +346,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                     context,
                     AddBudgetPage(
                       budget: widget.budget,
+                      period: budgetRange,
                       routesToPopAfterDelete: RoutesToPopAfterDelete.All,
                     ),
                   );
@@ -1138,8 +1142,8 @@ class _BudgetLineGraphState extends State<BudgetLineGraph> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
+        context, widget.budget, widget.budgetRange);
 
     return StreamBuilder<List<List<Transaction>>>(
       stream: mergedStreamsPastSpendingTotals,
@@ -1296,10 +1300,12 @@ class TotalSpent extends StatefulWidget {
     super.key,
     required this.totalSpent,
     required this.budget,
+    required this.budgetRange,
   });
 
   final double totalSpent;
   final Budget budget;
+  final DateTimeRange budgetRange;
 
   @override
   State<TotalSpent> createState() => _TotalSpentState();
@@ -1318,8 +1324,8 @@ class _TotalSpentState extends State<TotalSpent> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
+        context, widget.budget, widget.budgetRange);
 
     return GestureDetector(
       onTap: () {
