@@ -73,6 +73,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_lazy_indexed_stack/flutter_lazy_indexed_stack.dart';
 import 'package:googleapis/drive/v3.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/widgets/cashewImportPrompt.dart';
 // import 'package:feature_discovery/feature_discovery.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -415,6 +416,9 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
 
       bool isDatabaseCorruptedPopupShown = openDatabaseCorruptedPopup(context);
       if (isDatabaseCorruptedPopupShown) return;
+
+      // My Finance: before sync, which could bring plan entries in.
+      await askCashewImportStartDate(context);
 
       await initializeNotificationsPlatform();
 

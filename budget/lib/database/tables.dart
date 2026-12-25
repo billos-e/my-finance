@@ -23,6 +23,7 @@ import 'schema_versions.dart';
 import 'planEntriesTable.dart';
 import 'budgetPlanStore.dart';
 import 'planEntriesSync.dart';
+import 'budgetPlanImport.dart';
 import 'package:budget/struct/budgetPlan.dart'
     show PlanEntryKind, PeriodAllocation;
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -1198,6 +1199,16 @@ class FinanceDatabase extends _$FinanceDatabase {
           print(
               "Migration Version Before: " + details.versionBefore.toString());
           print("Migration Version After: " + details.versionNow.toString());
+
+          // My Finance: a restored Cashew backup (budgetPlanImport.dart).
+          if (details.versionBefore! <= lastCashewSchemaVersion) {
+            try {
+              await markCashewImportPending();
+            } catch (e) {
+              print("Migration Error: Error marking the Cashew import " +
+                  e.toString());
+            }
+          }
 
           if (details.versionBefore! < 42) {
             // Migration 41to42
