@@ -135,13 +135,15 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       }
     }
 
+    // A prévu line needs a point: fl_chart fails on a line of gaps only.
+    bool hasPoint(List<FlSpot> spots) => spots.any((s) => s.isNotNull());
     final List<FlSpot>? plannedSpots = plannedPerPeriod == null
         ? null
         : plannedPeriodSpots(plannedPerPeriod!, filteredDateRanges.length);
     final Map<String, List<FlSpot>> extraCategoryPlannedSpots = {
       for (final entry in extraCategoryPlannedPerPeriod.entries)
         entry.key: plannedPeriodSpots(entry.value, filteredDateRanges.length)
-    };
+    }..removeWhere((_, spots) => !hasPoint(spots));
 
     double minY = double.infinity;
     double maxY = double.negativeInfinity;
@@ -200,7 +202,8 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       originalDateRanges: dateRanges,
       spots: filteredSpotsFixedX,
       initialSpots: initialSpotsAll,
-      plannedSpots: plannedSpots,
+      plannedSpots:
+          plannedSpots != null && hasPoint(plannedSpots) ? plannedSpots : null,
       extraCategoryPlannedSpots: extraCategoryPlannedSpots,
       // Keep each shown period's prévu in view.
       maxY: [
