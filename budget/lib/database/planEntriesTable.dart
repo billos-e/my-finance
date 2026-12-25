@@ -6,7 +6,8 @@ import 'package:drift/drift.dart';
 /// Plan entries of a budget: changes to its montant global (null category)
 /// or to a category allocation, on top of the base plan (`Budgets.amount` and
 /// `CategoryBudgetLimits`). Read and write them only through
-/// database/budgetPlanStore.dart. Amounts are in the budget's currency.
+/// database/budgetPlanStore.dart; sync goes through
+/// database/planEntriesSync.dart. Amounts are in the budget's currency.
 @DataClassName('PlanEntry')
 class PlanEntries extends Table {
   TextColumn get planEntryPk => text().clientDefault(() => uuid.v4())();
