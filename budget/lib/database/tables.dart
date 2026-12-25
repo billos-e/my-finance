@@ -22,6 +22,7 @@ import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
 import 'planEntriesTable.dart';
 import 'budgetPlanStore.dart';
+import 'planEntriesSync.dart';
 import 'package:budget/struct/budgetPlan.dart'
     show PlanEntryKind, PeriodAllocation;
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -225,6 +226,7 @@ enum DeleteLogType {
   ScannerTemplate,
   Objective,
   Unused, // Was for the scanner template, but is now unused
+  PlanEntry, // My Finance. Stored by index: only append values.
 }
 
 enum UpdateLogType {
@@ -237,6 +239,7 @@ enum UpdateLogType {
   ScannerTemplate,
   Objective,
   Unused, // Was for the scanner template, but is now unused
+  PlanEntry, // My Finance. Stored by index: only append values.
 }
 
 @DataClassName('DeleteLog')
@@ -3806,6 +3809,9 @@ class FinanceDatabase extends _$FinanceDatabase {
           );
           batch.insert(objectives, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
+        } else {
+          // My Finance: database/planEntriesSync.dart.
+          applyPlanEntrySyncLog(batch, syncLog);
         }
       }
     });

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'dart:convert';
 import 'package:budget/database/binary_string_conversion.dart';
+import 'package:budget/database/planEntriesSync.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -463,6 +464,9 @@ Future<bool> _syncData(BuildContext context) async {
       }
       print("NEW OBJECTIVES");
       print(newObjectives);
+
+      // My Finance: database/planEntriesSync.dart.
+      syncLogs.addAll(await databaseSync.getPlanEntrySyncLogs(lastSynced));
 
       List<DeleteLog> deleteLogs =
           await databaseSync.getAllNewDeleteLogs(lastSynced);
