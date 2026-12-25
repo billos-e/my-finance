@@ -48,8 +48,8 @@ extension BudgetPlanStore on FinanceDatabase {
   /// has entries keeps its currency and percent mode (see
   /// [BudgetPlans.locksSettingsOf]).
   Future<int> saveEditedBudget(Budget edited,
-      {GlobalAmountChange? change, DateTime? now}) async {
-    return transaction(() async {
+      {GlobalAmountChange? change, DateTime? now}) {
+    Future<int> save() async {
       final stored = await getBudgetInstance(edited.budgetPk);
       var budget = edited;
       if (BudgetPlans(await _liveEntries(stored.budgetPk))
@@ -70,7 +70,11 @@ extension BudgetPlanStore on FinanceDatabase {
         await setGlobalAmount(budget, period, change.amount, change.scope);
       }
       return result;
-    });
+    }
+
+    // Saving a shared budget awaits Firestore (createOrUpdateBudget): inside
+    // a local transaction, every other write would wait for Firebase.
+    return edited.sharedKey != null ? save() : transaction(save);
   }
 
   /// Sets the montant global of [budget] to [amount] for [period] only, or
