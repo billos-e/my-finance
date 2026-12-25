@@ -97,28 +97,6 @@ extension BudgetPlanStore on FinanceDatabase {
             : inputs.allocations(budget, period);
       });
 
-  /// Switches [budget] between percentages and amounts, converting Cashew's
-  /// limits with its base montant global, never a period's. Refused, with
-  /// false, when its plan has entries (see [BudgetPlans.locksSettingsOf]):
-  /// they are not converted yet (#12).
-  Future<bool> switchPercentMode(Budget budget, AllWallets allWallets,
-      {required bool toAmounts}) async {
-    final stored = await getBudgetInstance(budget.budgetPk);
-    if (BudgetPlans(await _entriesOf(stored.budgetPk))
-        .locksSettingsOf(stored)) {
-      return false;
-    }
-    if (stored.isAbsoluteSpendingLimit == toAmounts) return true;
-    await toggleAbsolutePercentSpendingCategoryBudgetLimits(
-      allWallets,
-      stored.budgetPk,
-      budgetAmountToPrimaryCurrency(allWallets, stored),
-      !toAmounts,
-    );
-    await saveEditedBudget(stored.copyWith(isAbsoluteSpendingLimit: toAmounts));
-    return true;
-  }
-
   /// Sets the allocation of [categoryPk] in [budget] to [amount] (a
   /// percentage in percent mode, zero included) for [period] only, or from
   /// [period] on. A budget without plan (see [budgetUsesPlan]) keeps Cashew's
@@ -355,10 +333,16 @@ class BudgetPlans {
   final Map<String, List<PlanEntry>> _entriesByBudget = {};
 
   /// Whether the plan of [budget] has entries, whatever the budget's type.
-  /// Its percent mode and its currency are then locked: changing them would
-  /// not convert the entries.
+  /// Its currency is then locked: changing it would not convert the entries.
+  /// Its percent mode changes only through switchPercentMode (see
+  /// [locksPercentModeOf]).
   bool locksSettingsOf(Budget budget) =>
       _entriesByBudget[budget.budgetPk]?.isNotEmpty ?? false;
+
+  /// Whether the percent mode of [budget] is locked: its plan has entries
+  /// but it is a custom or shared budget, whose periods can't convert them.
+  bool locksPercentModeOf(Budget budget) =>
+      locksSettingsOf(budget) && !budgetUsesPlan(budget);
 
   /// The montant global of [budget] for [period], in the budget's currency.
   double globalAmount(Budget budget, DateTimeRange period) =>

@@ -73,9 +73,10 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           child: Padding(
             padding: EdgeInsetsDirectional.symmetric(
                 horizontal: getHorizontalPaddingConstrained(context)),
-            // Locked while the plan has entries: they are not converted.
+            // Switching converts the plan entries, except for a custom or
+            // shared budget, locked while its plan has entries.
             child: Provider.of<BudgetPlans>(context)
-                    .locksSettingsOf(widget.budget)
+                    .locksPercentModeOf(widget.budget)
                 ? SettingsContainer(
                     title: limitTypeTitle,
                     icon: limitTypeIcon,
