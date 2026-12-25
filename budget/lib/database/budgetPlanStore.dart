@@ -8,7 +8,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetPeriod.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/budgetPlan.dart';
-import 'package:budget/struct/combineLatest.dart';
+import 'package:budget/struct/streamHelpers.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 
@@ -77,20 +77,19 @@ extension BudgetPlanStore on FinanceDatabase {
   /// category has none.
   Future<PeriodAllocation?> getAllocation(
           Budget budget, String categoryPk, DateTimeRange period) async =>
-      (await _allocationsOf(budget, period))[categoryPk];
+      (await _readPlanInputs()).allocations(budget, period)[categoryPk];
 
   /// The allocations of the budget [budgetPk] for [period], by category,
   /// updated on each change of the budget, its plan, its base limits or the
-  /// categories. Empty when the budget does not exist.
+  /// categories. Empty when the budget does not exist. Every listener shares
+  /// one read of the plan per change.
   Stream<Map<String, PeriodAllocation>> watchAllocations(
           String budgetPk, DateTimeRange period) =>
-      _watchPlanTables(() async {
-        final budget = await (select(budgets)
-              ..where((b) => b.budgetPk.equals(budgetPk)))
-            .getSingleOrNull();
+      _sharedPlanInputs().map((inputs) {
+        final budget = inputs.budgets[budgetPk];
         return budget == null
             ? <String, PeriodAllocation>{}
-            : await _allocationsOf(budget, period);
+            : inputs.allocations(budget, period);
       });
 
   /// Switches [budget] between percentages and amounts, converting Cashew's
@@ -204,38 +203,16 @@ extension BudgetPlanStore on FinanceDatabase {
                       ? allocationToPrimaryCurrency(allWallets, a)
                       : a.percent ?? 0)));
 
-  Future<Map<String, PeriodAllocation>> _allocationsOf(
-      Budget budget, DateTimeRange period) async {
-    final usesPlan = budgetUsesPlan(budget);
-    final entries =
-        usesPlan ? await _entriesOf(budget.budgetPk) : <PlanEntry>[];
-    final limits = await getAllCategorySpendingLimitsInBudget(budget.budgetPk);
-    final allocated = {
-      ...limits.map((l) => l.categoryFk),
-      ...entries.map((e) => e.categoryFk).whereType<String>(),
-    };
-    final facts = <String, CategoryPlanFacts>{};
-    for (final category in await (select(categories)
-          ..where((c) => c.categoryPk.isIn(allocated)))
-        .get()) {
-      final pk = category.categoryPk;
-      final limit = limits.where((l) => l.categoryFk == pk).firstOrNull;
-      facts[pk] = (
-        mainCategoryPk: category.mainCategoryPk,
-        base: limit == null
-            ? null
-            : (amount: limit.amount, walletFk: limit.walletFk),
-        entries: entries.where((e) => e.categoryFk == pk).map(_facts),
+  // What resolving any budget's allocations reads, in one go.
+  Future<_PlanInputs> _readPlanInputs() async => _PlanInputs(
+        budgets: await select(budgets).get(),
+        categories: await select(categories).get(),
+        limits: await select(categoryBudgetLimits).get(),
+        entries: await select(planEntries).get(),
       );
-    }
-    return resolveAllocations(
-      categories: facts,
-      period: _range(period),
-      globalAmount: BudgetPlans(entries).globalAmount(budget, period),
-      budgetWalletFk: budget.walletFk,
-      inPercent: !budget.isAbsoluteSpendingLimit,
-    );
-  }
+
+  Stream<_PlanInputs> _sharedPlanInputs() =>
+      _planInputsOf[this] ??= shareLatest(_watchPlanTables(_readPlanInputs));
 
   // Cashew's single limit, for a budget without plan.
   Future<void> _setBaseLimit(
@@ -439,3 +416,61 @@ CategoryBudgetLimit? _asLimit(String budgetPk, PeriodAllocation? allocation) =>
             amount: allocation.amount,
             walletFk: allocation.walletFk,
           );
+
+// The shared plan stream of each open database.
+final Expando<Stream<_PlanInputs>> _planInputsOf = Expando();
+
+// A snapshot of everything allocations are resolved from.
+class _PlanInputs {
+  _PlanInputs({
+    required Iterable<Budget> budgets,
+    required Iterable<TransactionCategory> categories,
+    required Iterable<CategoryBudgetLimit> limits,
+    required Iterable<PlanEntry> entries,
+  })  : budgets = {for (final b in budgets) b.budgetPk: b},
+        _parentOf = {
+          for (final c in categories) c.categoryPk: c.mainCategoryPk
+        } {
+    for (final limit in limits) {
+      (_limitsByBudget[limit.budgetFk] ??= []).add(limit);
+    }
+    for (final entry in entries) {
+      (_entriesByBudget[entry.budgetFk] ??= []).add(entry);
+    }
+  }
+
+  final Map<String, Budget> budgets;
+  final Map<String, String?> _parentOf;
+  final Map<String, List<CategoryBudgetLimit>> _limitsByBudget = {};
+  final Map<String, List<PlanEntry>> _entriesByBudget = {};
+
+  Map<String, PeriodAllocation> allocations(
+      Budget budget, DateTimeRange period) {
+    final entries = budgetUsesPlan(budget)
+        ? _entriesByBudget[budget.budgetPk] ?? const <PlanEntry>[]
+        : const <PlanEntry>[];
+    final limits = _limitsByBudget[budget.budgetPk] ?? const [];
+    final allocated = {
+      ...limits.map((l) => l.categoryFk),
+      ...entries.map((e) => e.categoryFk).whereType<String>(),
+    }.where(_parentOf.containsKey);
+    final facts = <String, CategoryPlanFacts>{
+      for (final pk in allocated)
+        pk: (
+          mainCategoryPk: _parentOf[pk],
+          base: limits
+              .where((l) => l.categoryFk == pk)
+              .map((l) => (amount: l.amount, walletFk: l.walletFk))
+              .firstOrNull,
+          entries: entries.where((e) => e.categoryFk == pk).map(_facts),
+        )
+    };
+    return resolveAllocations(
+      categories: facts,
+      period: _range(period),
+      globalAmount: BudgetPlans(entries).globalAmount(budget, period),
+      budgetWalletFk: budget.walletFk,
+      inPercent: !budget.isAbsoluteSpendingLimit,
+    );
+  }
+}

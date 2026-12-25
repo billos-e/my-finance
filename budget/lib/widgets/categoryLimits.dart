@@ -50,6 +50,19 @@ class CategoryLimits extends StatefulWidget {
 }
 
 class _CategoryLimitsState extends State<CategoryLimits> {
+  // Created once per budget and period, not on every build.
+  late Stream<Map<String, PeriodAllocation>> allocations =
+      database.watchAllocations(widget.budgetPk, widget.period);
+
+  @override
+  void didUpdateWidget(CategoryLimits oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.budgetPk != widget.budgetPk ||
+        oldWidget.period != widget.period) {
+      allocations = database.watchAllocations(widget.budgetPk, widget.period);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SliverPadding(
@@ -146,8 +159,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
               ),
               // One stream of the period's allocations for every entry.
               sliver: StreamBuilder<Map<String, PeriodAllocation>>(
-                stream:
-                    database.watchAllocations(widget.budgetPk, widget.period),
+                stream: allocations,
                 builder: (context, allocationsSnapshot) => ColumnSliver(
                   children: [
                     SizedBox(height: 5),

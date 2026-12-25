@@ -262,4 +262,20 @@ void main() {
       expect(await total(month(2026, 4)), 80);
     });
   });
+
+  test('every listener of the allocations sees each change', () async {
+    budget = await createBudget();
+    final first = db.watchAllocations('courses', month(2026, 6));
+    final firstSeen = first.map((a) => a['transport']?.amount).take(2).toList();
+    await Future.delayed(const Duration(milliseconds: 50));
+    // A later listener starts from the current plan.
+    final second = db.watchAllocations('courses', month(2026, 6));
+    expect((await second.first)['transport'], isNull);
+
+    await db.setAllocation(budget, 'transport', month(2026, 6), 4000,
+        PlanChangeScope.thisPeriodOnly);
+
+    expect(await firstSeen, [null, 4000]);
+    expect((await second.first)['transport']!.amount, 4000);
+  });
 }
