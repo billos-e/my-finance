@@ -423,10 +423,11 @@ void main() {
     final custom = await db.getBudgetInstance('courses');
     expect(custom.walletFk, budget.walletFk);
     expect(
-        await db.switchPercentMode(
-            custom, AllWallets(list: [], indexedByPk: {}),
-            toAmounts: true),
-        PercentSwitchRefusal.lockedBudget);
+        (await db.switchPercentMode(
+                custom, AllWallets(list: [], indexedByPk: {}),
+                toAmounts: true))
+            ?.block,
+        PercentSwitchBlock.lockedBudget);
     await db.saveEditedBudget(
         custom.copyWith(reoccurrence: const Value(BudgetReoccurence.monthly)));
 

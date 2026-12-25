@@ -121,17 +121,21 @@ void main() {
     expect(await plannedAmounts(), before);
   }
 
-  // Tries to switch, refused for [reason], with nothing changed.
-  Future<void> expectRefused(PercentSwitchRefusal reason) async {
+  // Tries to switch, refused for [block] at [period] for [category], with
+  // nothing changed.
+  Future<void> expectRefused(PercentSwitchBlock block,
+      {DateTimeRange? period, String? category, String? parent}) async {
     final before = await plannedAmounts();
     final inAmounts = (await current()).isAbsoluteSpendingLimit;
     final entries = await db.select(db.planEntries).get();
     final limits = await db.select(db.categoryBudgetLimits).get();
 
-    expect(
-        await db.switchPercentMode(await current(), noWallets,
-            toAmounts: !inAmounts),
-        reason);
+    final refusal = await db.switchPercentMode(await current(), noWallets,
+        toAmounts: !inAmounts);
+    expect(refusal?.block, block);
+    expect(refusal?.period, period);
+    expect(refusal?.categoryName, category);
+    expect(refusal?.parentName, parent);
 
     expect((await current()).isAbsoluteSpendingLimit, inAmounts);
     expect(await plannedAmounts(), before);
@@ -329,6 +333,29 @@ void main() {
     });
   });
 
+  test(
+      'a récurrente overshadowed by a ponctuelle is converted too, '
+      'with the period it would apply to', () async {
+    final budget = await createBudget(percent: false);
+    await db.setAllocation(
+        budget, 'transport', month(1), 20000, PlanChangeScope.fromThisPeriodOn);
+    await db.setAllocation(
+        budget, 'transport', month(1), 25000, PlanChangeScope.thisPeriodOnly);
+    await db.setAllocation(
+        budget, 'transport', month(2), 30000, PlanChangeScope.fromThisPeriodOn);
+
+    await expectRoundTripKeepsPlannedAmounts();
+    await switchTo(amounts: false);
+    await db.removeAllocation(await current(), 'transport', month(1));
+
+    // January's récurrente, 20 000 over January's 100 000.
+    final january =
+        await db.getAllocation(await current(), 'transport', month(1));
+    expect(january!.percent, 20);
+    expect(january.amount, 20000);
+    expect(await amountIn('transport', month(2)), 30000);
+  });
+
   group('refused, with nothing written', () {
     test(
         'carburant at 6 000 from February while transport only has an '
@@ -339,7 +366,8 @@ void main() {
       await db.setAllocation(budget, 'transport', month(3), 30000,
           PlanChangeScope.fromThisPeriodOn);
 
-      await expectRefused(PercentSwitchRefusal.noParentAllocation);
+      await expectRefused(PercentSwitchBlock.noParentAllocation,
+          period: month(2), category: 'carburant', parent: 'transport');
     });
 
     test('carburant at 6 000 under transport at 0 for one period', () async {
@@ -351,7 +379,8 @@ void main() {
       await db.setAllocation(
           budget, 'transport', month(5), 0, PlanChangeScope.thisPeriodOnly);
 
-      await expectRefused(PercentSwitchRefusal.zeroReference);
+      await expectRefused(PercentSwitchBlock.zeroReference,
+          period: month(5), category: 'carburant', parent: 'transport');
     });
 
     test('10 000 over a montant global of 0', () async {
@@ -361,7 +390,23 @@ void main() {
       await db.setAllocation(
           budget, 'vetements', month(8), 10000, PlanChangeScope.thisPeriodOnly);
 
-      await expectRefused(PercentSwitchRefusal.zeroReference);
+      await expectRefused(PercentSwitchBlock.zeroReference,
+          period: month(8), category: 'vetements');
+    });
+
+    test('the first period blocking, among every category', () async {
+      final budget = await createBudget(percent: false);
+      await db.setGlobalAmount(
+          budget, month(3), 0, PlanChangeScope.thisPeriodOnly);
+      await db.setGlobalAmount(
+          budget, month(6, 2025), 0, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'vetements', month(3), 10000, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(budget, 'transport', month(1, 2025), 5000,
+          PlanChangeScope.fromThisPeriodOn);
+
+      await expectRefused(PercentSwitchBlock.zeroReference,
+          period: month(6, 2025), category: 'transport');
     });
 
     test('a custom budget with plan entries', () async {
@@ -371,7 +416,7 @@ void main() {
       await db.saveEditedBudget(
           budget.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
 
-      await expectRefused(PercentSwitchRefusal.lockedBudget);
+      await expectRefused(PercentSwitchBlock.lockedBudget);
     });
   });
 

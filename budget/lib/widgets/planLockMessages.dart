@@ -16,24 +16,55 @@ String planLockMessage(BuildContext context, PlanLockedSetting setting) {
   };
 }
 
-/// Why switching between percent and amount was refused, in the user's
-/// language.
+/// Why switching between percent and amount was refused, and the first
+/// period and the category to look at, in the user's language: "Bascule
+/// impossible — juin 2025, Vêtements : montant global à 0."
 String percentSwitchRefusalMessage(
     BuildContext context, PercentSwitchRefusal refusal) {
   final strings = _strings[context.locale.languageCode] ?? _strings["en"]!;
-  return switch (refusal) {
-    PercentSwitchRefusal.lockedBudget => strings.percentMode,
-    PercentSwitchRefusal.zeroReference => strings.zeroReference,
-    PercentSwitchRefusal.noParentAllocation => strings.noParentAllocation,
-  };
+  final period = refusal.period;
+  final parent = refusal.parentName;
+  final String why;
+  switch (refusal.block) {
+    case PercentSwitchBlock.lockedBudget:
+      return strings.percentMode;
+    case PercentSwitchBlock.zeroReference:
+      why = parent == null
+          ? strings.globalAtZero
+          : strings.parentAtZero.replaceAll("{parent}", parent);
+    case PercentSwitchBlock.noParentAllocation:
+      why = strings.parentWithout.replaceAll("{parent}", parent ?? "");
+  }
+  final where = [
+    if (period != null) _periodLabel(context, period),
+    if (refusal.categoryName != null) refusal.categoryName!,
+  ].join(", ");
+  return "${strings.cantSwitch} — $where${strings.colon}$why.";
+}
+
+// "juin 2025" for a calendar month, else its first and last days.
+String _periodLabel(BuildContext context, DateTimeRange period) {
+  final locale = context.locale.toString();
+  final start = period.start;
+  final end = period.end;
+  if (start.day == 1 &&
+      end.month == start.month &&
+      DateTime(end.year, end.month, end.day + 1).month != end.month) {
+    return DateFormat.yMMMM(locale).format(start);
+  }
+  final day = DateFormat.yMMMd(locale);
+  return "${day.format(start)} – ${day.format(end)}";
 }
 
 // Kept here rather than in Cashew's generated translation files.
 typedef _LockStrings = ({
   String percentMode,
   String currency,
-  String zeroReference,
-  String noParentAllocation,
+  String cantSwitch,
+  String colon,
+  String globalAtZero,
+  String parentAtZero,
+  String parentWithout,
 });
 const Map<String, _LockStrings> _strings = {
   "en": (
@@ -42,10 +73,11 @@ const Map<String, _LockStrings> _strings = {
         "switch between percent and amount.",
     currency: "This budget has amounts planned per period: changing its "
         "currency would not convert them.",
-    zeroReference: "Can't switch: in some period, an allocation that isn't "
-        "zero is over a global amount or a parent allocation of 0.",
-    noParentAllocation: "Can't switch: in some period, a subcategory is "
-        "planned while its parent category has no allocation.",
+    cantSwitch: "Can't switch",
+    colon: ": ",
+    globalAtZero: "global amount at 0",
+    parentAtZero: "{parent} at 0",
+    parentWithout: "{parent} has no allocation",
   ),
   "fr": (
     percentMode: "Ce budget a des montants prévus par période, qu'un budget "
@@ -53,10 +85,10 @@ const Map<String, _LockStrings> _strings = {
         "récurrent pour passer du pourcentage au montant.",
     currency: "Ce budget a des montants prévus par période : changer sa "
         "devise ne les convertirait pas.",
-    zeroReference: "Bascule impossible : dans une période, une allocation non "
-        "nulle porte sur un montant global ou une allocation parente de 0.",
-    noParentAllocation: "Bascule impossible : dans une période, une "
-        "sous-catégorie a une allocation alors que sa catégorie parente n'en "
-        "a pas.",
+    cantSwitch: "Bascule impossible",
+    colon: " : ",
+    globalAtZero: "montant global à 0",
+    parentAtZero: "{parent} à 0",
+    parentWithout: "{parent} sans allocation",
   ),
 };

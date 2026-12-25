@@ -108,6 +108,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
                       if (refusal != null) {
                         openSnackbar(SnackbarMessage(
                           title: percentSwitchRefusalMessage(context, refusal),
+                          timeout: const Duration(seconds: 6),
                           icon: appStateSettings["outlinedIcons"]
                               ? Icons.warning_outlined
                               : Icons.warning_rounded,

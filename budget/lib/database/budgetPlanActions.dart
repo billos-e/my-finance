@@ -6,7 +6,7 @@ part of 'budgetPlanStore.dart';
 
 /// Why switching a budget between percentages and amounts was refused.
 /// Nothing is written then.
-enum PercentSwitchRefusal {
+enum PercentSwitchBlock {
   /// A custom or shared budget whose plan has entries: without periods, they
   /// can't be converted (see [PercentModeLock.locksPercentModeOf]).
   lockedBudget,
@@ -18,6 +18,23 @@ enum PercentSwitchRefusal {
   /// In some period, a subcategory has an amount while its parent has no
   /// allocation: in percent mode it would have none.
   noParentAllocation,
+}
+
+/// A refused switch between percentages and amounts: why, and where to look.
+class PercentSwitchRefusal {
+  const PercentSwitchRefusal(this.block,
+      {this.period, this.categoryName, this.parentName});
+
+  final PercentSwitchBlock block;
+
+  /// The first period that blocks the switch.
+  final DateTimeRange? period;
+
+  /// The category whose allocation can't be expressed in the other unit.
+  final String? categoryName;
+
+  /// For a subcategory, its parent; null when the montant global blocks.
+  final String? parentName;
 }
 
 extension BudgetPlanActions on FinanceDatabase {
@@ -38,7 +55,7 @@ extension BudgetPlanActions on FinanceDatabase {
       final inputs = await _readPlanInputs();
       final entries = inputs.liveEntriesOf(stored.budgetPk);
       if (BudgetPlans(entries).locksPercentModeOf(stored)) {
-        return PercentSwitchRefusal.lockedBudget;
+        return const PercentSwitchRefusal(PercentSwitchBlock.lockedBudget);
       }
       if (stored.isAbsoluteSpendingLimit == toAmounts) return null;
       final _UnitSwitch plan;
@@ -47,7 +64,17 @@ extension BudgetPlanActions on FinanceDatabase {
             budgetUsesPlan(stored) ? entries : const [], allWallets,
             toAmounts: toAmounts);
       } on _Refused catch (refused) {
-        return refused.reason;
+        final parentPk = inputs._parentOf[refused.categoryPk];
+        Future<String> nameOf(String pk) async =>
+            (await getCategoryInstance(pk)).name;
+        return PercentSwitchRefusal(
+          refused.block,
+          period: refused.period,
+          categoryName: await nameOf(refused.categoryPk),
+          parentName: parentPk == null || parentPk == refused.categoryPk
+              ? null
+              : await nameOf(parentPk),
+        );
       }
       final now = DateTime.now();
       await updateBatchCategoryLimitsOnly([
@@ -178,8 +205,10 @@ extension on _PlanInputs {
 }
 
 class _Refused implements Exception {
-  _Refused(this.reason);
-  final PercentSwitchRefusal reason;
+  _Refused(this.block, this.categoryPk, this.period);
+  final PercentSwitchBlock block;
+  final String categoryPk;
+  final DateTimeRange period;
 }
 
 typedef _AddedEntry = ({
@@ -198,7 +227,8 @@ typedef _Segment = ({
 
 // The writes that switch a budget's unit while keeping every period's
 // prévu, worked out from the plan as it is before the switch. Throws
-// [_Refused] when a value can't be expressed in the other unit.
+// [_Refused], for the first period blocking, when a value can't be
+// expressed in the other unit.
 //
 // Entries split time into finitely many segments, each resolving the same
 // way. Every allocation is converted segment by segment, with the montant
@@ -224,6 +254,11 @@ class _UnitSwitch {
     for (final pk in categoryPks) {
       _layOut(pk);
     }
+    // The first period that blocks, for the user to know where to look.
+    if (_refusals.isNotEmpty) {
+      throw _refusals
+          .reduce((a, b) => b.period.start.isBefore(a.period.start) ? b : a);
+    }
   }
 
   final Budget budget;
@@ -241,6 +276,7 @@ class _UnitSwitch {
   late final List<_Segment> _segments;
   final List<Map<String, PeriodAllocation>> _allocations = [];
   final List<double> _globalAmounts = [];
+  final List<_Refused> _refusals = [];
 
   DateTimeRange _periodAt(DateTime day) => _periodOfDay(budget, day);
 
@@ -293,25 +329,33 @@ class _UnitSwitch {
     // the latest récurrente.
     double? carried;
     if (limit != null) {
-      carried = _converted(categoryPk, 0);
+      carried = _value(categoryPk, 0);
       if (carried == null) {
         limitDeletes.add(limit);
       } else {
         limitUpdates[limit] = _inLimitCurrency(carried, limit);
       }
     }
-    List<PlanEntry>? pending; // récurrentes waiting for their first value
+    // Récurrentes waiting for their first value, from segment [pendingFrom].
+    List<PlanEntry>? pending;
+    var pendingFrom = 0;
     for (var i = 1; i < _segments.length; i++) {
       final start = _segments[i].start!;
-      if (recurring[start] case final starting?) pending = starting;
+      if (recurring[start] case final starting?) {
+        // Overshadowed by ponctuelles until the next récurrente: converted
+        // with the period it would apply to, should they be removed.
+        if (pending != null) _convertHidden(categoryPk, pending, pendingFrom);
+        pending = starting;
+        pendingFrom = i;
+      }
       if (oneOffs[start] case final own?) {
-        final value = _converted(categoryPk, i);
+        final value = _value(categoryPk, i);
         for (final e in own) {
           entryUpdates[e] = value;
         }
         continue;
       }
-      final value = _converted(categoryPk, i);
+      final value = _value(categoryPk, i);
       if (pending != null) {
         for (final e in pending) {
           entryUpdates[e] = value;
@@ -326,7 +370,7 @@ class _UnitSwitch {
           next != null &&
           !recurring.containsKey(next) &&
           !oneOffs.containsKey(next) &&
-          _converted(categoryPk, i + 1) == carried;
+          _value(categoryPk, i + 1) == carried;
       addedEntries.add((
         categoryPk: categoryPk,
         kind: transient ? PlanEntryKind.oneOff : PlanEntryKind.recurring,
@@ -335,6 +379,42 @@ class _UnitSwitch {
       ));
       if (!transient) carried = value;
     }
+    if (pending != null) _convertHidden(categoryPk, pending, pendingFrom);
+  }
+
+  // [_converted], recording a refusal rather than stopping at it, so that
+  // the first period blocking among all categories is found.
+  double? _value(String categoryPk, int i) {
+    try {
+      return _converted(categoryPk, i);
+    } on _Refused catch (refused) {
+      _refusals.add(refused);
+      return null;
+    }
+  }
+
+  // Converts récurrentes of [categoryPk] that resolve in no period, with
+  // the reference of segment [i], the first one they would apply to.
+  void _convertHidden(String categoryPk, List<PlanEntry> recurring, int i) {
+    for (final e in recurring) {
+      final planned = e.amount;
+      try {
+        entryUpdates[e] = planned == null
+            ? null
+            : toAmounts
+                ? _hiddenAmount(categoryPk, planned, i)
+                : _percentOf(categoryPk, planned, i);
+      } on _Refused catch (refused) {
+        _refusals.add(refused);
+      }
+    }
+  }
+
+  // [percent] of the reference of segment [i] as an amount; none for a
+  // subcategory whose parent has no allocation, as resolution gives.
+  double? _hiddenAmount(String categoryPk, double percent, int i) {
+    final reference = _referenceOrNull(categoryPk, i);
+    return reference == null ? null : _toCents(percent * reference / 100);
   }
 
   // The allocation of [categoryPk] in segment [i], in the other unit.
@@ -354,28 +434,39 @@ class _UnitSwitch {
     // parent allocation. In amounts, a null amount keeps it without one.
     if (allocation == null) {
       if (toAmounts) return null;
-      throw _Refused(PercentSwitchRefusal.noParentAllocation);
+      throw _refused(PercentSwitchBlock.noParentAllocation, categoryPk, i);
     }
     final amount = _inBudgetCurrency(allocation);
     if (toAmounts) return _toCents(amount);
-    final reference = _referenceOf(categoryPk, i);
+    return _percentOf(categoryPk, amount, i);
+  }
+
+  // [amount], in the budget's currency, as a percentage of the reference of
+  // segment [i].
+  double _percentOf(String categoryPk, double amount, int i) {
+    final reference = _referenceOrNull(categoryPk, i) ??
+        (throw _refused(PercentSwitchBlock.noParentAllocation, categoryPk, i));
     if (reference == 0) {
       if (amount == 0) return 0;
-      throw _Refused(PercentSwitchRefusal.zeroReference);
+      throw _refused(PercentSwitchBlock.zeroReference, categoryPk, i);
     }
     return _cleanPercent(amount * 100 / reference);
   }
 
-  // What an allocation of [categoryPk] in segment [i] is a percentage of.
-  double _referenceOf(String categoryPk, int i) {
+  // What an allocation of [categoryPk] in segment [i] is a percentage of:
+  // null for a subcategory whose parent has no allocation.
+  double? _referenceOrNull(String categoryPk, int i) {
     final parentPk = inputs._parentOf[categoryPk];
     if (parentPk == null || parentPk == categoryPk) return _globalAmounts[i];
     final parent = _allocations[i][parentPk];
     if (parent != null) return _inBudgetCurrency(parent);
     // A shared budget keeps Cashew's percentage of the montant global.
     if (budget.sharedKey != null) return _globalAmounts[i];
-    throw _Refused(PercentSwitchRefusal.noParentAllocation);
+    return null;
   }
+
+  _Refused _refused(PercentSwitchBlock block, String categoryPk, int i) =>
+      _Refused(block, categoryPk, _segments[i].period);
 
   double _inBudgetCurrency(PeriodAllocation allocation) =>
       allocation.walletFk == budget.walletFk
