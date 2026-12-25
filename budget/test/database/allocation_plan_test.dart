@@ -201,8 +201,8 @@ void main() {
 
       expect(await allocation(budget, 'carburant', month(2026, 4)), 10000);
       expect(await allocation(budget, 'carburant', month(2026, 5)), 0);
-      expect(await db.getAllocation(budget, 'carburant', month(2026, 6)),
-          isNull);
+      expect(
+          await db.getAllocation(budget, 'carburant', month(2026, 6)), isNull);
     });
 
     test('a subcategory whose parent never had an allocation has none',
@@ -212,8 +212,8 @@ void main() {
       await db.setAllocation(budget, 'carburant', month(2026, 1), 5,
           PlanChangeScope.fromThisPeriodOn);
 
-      expect(await db.getAllocation(budget, 'carburant', month(2026, 2)),
-          isNull);
+      expect(
+          await db.getAllocation(budget, 'carburant', month(2026, 2)), isNull);
     });
 
     test('a Cashew sub-limit without parent limit gives no allocation',
@@ -222,8 +222,8 @@ void main() {
       final budget = await createBudget(amount: 100000, percent: true);
       await addBaseLimit('carburant', 50);
 
-      expect(await db.getAllocation(budget, 'carburant', month(2026, 2)),
-          isNull);
+      expect(
+          await db.getAllocation(budget, 'carburant', month(2026, 2)), isNull);
 
       await db.setAllocation(budget, 'transport', month(2026, 3), 20,
           PlanChangeScope.thisPeriodOnly);
@@ -351,5 +351,54 @@ void main() {
     expect(
         await allocation(budget, 'transport', fortnight(DateTime(2026, 2, 2))),
         5000);
+  });
+
+  group('switching between percentages and amounts', () {
+    final noWallets = AllWallets(list: [], indexedByPk: {});
+
+    test('converts Cashew\'s limits while the plan has no entries', () async {
+      final budget = await createBudget(amount: 100000, percent: true);
+      await addBaseLimit('transport', 20);
+
+      expect(
+          await db.switchPercentMode(budget, noWallets, toAmounts: true), true);
+
+      final switched = await db.getBudgetInstance('courses');
+      expect(switched.isAbsoluteSpendingLimit, true);
+      final march =
+          await db.getAllocation(switched, 'transport', month(2026, 3));
+      expect(march!.amount, 20000);
+      expect(march.percent, isNull);
+    });
+
+    test('is refused once the plan has entries, changing nothing', () async {
+      final budget = await createBudget(amount: 100000, percent: true);
+      await addBaseLimit('transport', 20);
+      await db.setGlobalAmount(
+          budget, month(2026, 6), 120000, PlanChangeScope.thisPeriodOnly);
+
+      expect(await db.switchPercentMode(budget, noWallets, toAmounts: true),
+          false);
+
+      final kept = await db.getBudgetInstance('courses');
+      expect(kept.isAbsoluteSpendingLimit, false);
+      expect(await allocation(kept, 'transport', month(2026, 5)), 20000);
+      expect(await allocation(kept, 'transport', month(2026, 6)), 24000);
+    });
+  });
+
+  test('a budget whose plan has entries keeps its currency and percent mode',
+      () async {
+    final budget = await createBudget(amount: 100000, percent: true);
+    await db.setAllocation(budget, 'transport', month(2026, 1), 20,
+        PlanChangeScope.fromThisPeriodOn);
+
+    await db.saveEditedBudget(budget.copyWith(
+        walletFk: 'autre', isAbsoluteSpendingLimit: true, name: 'Maison'));
+
+    final saved = await db.getBudgetInstance('courses');
+    expect(saved.name, 'Maison');
+    expect(saved.walletFk, budget.walletFk);
+    expect(await allocation(saved, 'transport', month(2026, 3)), 20000);
   });
 }

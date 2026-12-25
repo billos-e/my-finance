@@ -40,8 +40,9 @@ extension BudgetPlanStore on FinanceDatabase {
   /// amount whatever [edited] carries, and [change] goes to its plan, in the
   /// period of the edited cycle the user is viewing: the current one ([now])
   /// if [GlobalAmountChange.viewedPeriod] contains it, else the one holding
-  /// the middle of the viewed period. Other budgets, and a budget becoming
-  /// recurring, are saved as they are.
+  /// the middle of the viewed period. While its plan has entries, it also
+  /// keeps its currency and percent mode (see [BudgetPlans.locksSettingsOf]).
+  /// Other budgets, and a budget becoming recurring, are saved as they are.
   Future<int> saveEditedBudget(Budget edited,
       {GlobalAmountChange? change, DateTime? now}) async {
     if (!budgetUsesPlan(edited)) return createOrUpdateBudget(edited);
@@ -49,7 +50,13 @@ extension BudgetPlanStore on FinanceDatabase {
       final stored = await getBudgetInstance(edited.budgetPk);
       // A budget becoming recurring takes its amount as base, as on creation.
       if (!budgetUsesPlan(stored)) return createOrUpdateBudget(edited);
-      final budget = edited.copyWith(amount: stored.amount);
+      var budget = edited.copyWith(amount: stored.amount);
+      if (BudgetPlans(await _entriesOf(stored.budgetPk))
+          .locksSettingsOf(stored)) {
+        budget = budget.copyWith(
+            walletFk: stored.walletFk,
+            isAbsoluteSpendingLimit: stored.isAbsoluteSpendingLimit);
+      }
       final result = await createOrUpdateBudget(budget);
       if (change != null) {
         final period = _periodOf(
@@ -85,6 +92,28 @@ extension BudgetPlanStore on FinanceDatabase {
             ? <String, PeriodAllocation>{}
             : await _allocationsOf(budget, period);
       });
+
+  /// Switches [budget] between percentages and amounts, converting Cashew's
+  /// limits with its base montant global, never a period's. Refused, with
+  /// false, when its plan has entries (see [BudgetPlans.locksSettingsOf]):
+  /// they are not converted yet (#12).
+  Future<bool> switchPercentMode(Budget budget, AllWallets allWallets,
+      {required bool toAmounts}) async {
+    final stored = await getBudgetInstance(budget.budgetPk);
+    if (BudgetPlans(await _entriesOf(stored.budgetPk))
+        .locksSettingsOf(stored)) {
+      return false;
+    }
+    if (stored.isAbsoluteSpendingLimit == toAmounts) return true;
+    await toggleAbsolutePercentSpendingCategoryBudgetLimits(
+      allWallets,
+      stored.budgetPk,
+      budgetAmountToPrimaryCurrency(allWallets, stored),
+      !toAmounts,
+    );
+    await saveEditedBudget(stored.copyWith(isAbsoluteSpendingLimit: toAmounts));
+    return true;
+  }
 
   /// Sets the allocation of [categoryPk] in [budget] to [amount] (a
   /// percentage in percent mode, zero included) for [period] only, or from
@@ -338,6 +367,12 @@ class BudgetPlans {
   }
 
   final Map<String, List<PlanEntry>> _entriesByBudget = {};
+
+  /// Whether the plan of [budget] has entries. Its percent mode and its
+  /// currency are then locked: changing them would not convert the entries.
+  bool locksSettingsOf(Budget budget) =>
+      budgetUsesPlan(budget) &&
+      (_entriesByBudget[budget.budgetPk]?.isNotEmpty ?? false);
 
   /// The montant global of [budget] for [period], in the budget's currency.
   double globalAmount(Budget budget, DateTimeRange period) =>

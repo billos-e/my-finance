@@ -50,6 +50,7 @@ import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/struct/budgetPlan.dart';
 import 'package:budget/widgets/planChangeScopePopup.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
+import 'package:budget/widgets/planLockMessages.dart';
 
 class AddBudgetPage extends StatefulWidget {
   AddBudgetPage({
@@ -838,6 +839,11 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                 },
                 setSelectedWalletPk: setSelectedWalletPk,
                 initialSelectedWalletPk: selectedWalletPk,
+                walletLockedMessage: widget.budget != null &&
+                        Provider.of<BudgetPlans>(context)
+                            .locksSettingsOf(widget.budget!)
+                    ? planLockMessage(context, PlanLockedSetting.currency)
+                    : null,
               ),
               SizedBox(height: 10),
             ],
@@ -1489,6 +1495,7 @@ class BudgetDetails extends StatefulWidget {
     this.initialSelectedRecurrence,
     this.afterAmountEnteredDismissed,
     this.showCurrentPeriod = false,
+    this.walletLockedMessage,
   });
   final Function determineBottomButton;
   final Function(double, String) setSelectedAmount;
@@ -1505,6 +1512,8 @@ class BudgetDetails extends StatefulWidget {
   final String? initialSelectedRecurrence;
   final Function(double? amountEntered)? afterAmountEnteredDismissed;
   final bool showCurrentPeriod;
+  // When set, the currency can't be changed and this message says why.
+  final String? walletLockedMessage;
   @override
   State<BudgetDetails> createState() => _BudgetDetailsState();
 }
@@ -1560,7 +1569,20 @@ class _BudgetDetailsState extends State<BudgetDetails> {
             popRoute(context);
           },
           nextLabel: "set-amount".tr(),
-          enableWalletPicker: true,
+          enableWalletPicker: widget.walletLockedMessage == null,
+          extraWidgetAboveNumbers: widget.walletLockedMessage == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                      start: 10, end: 10, bottom: 10),
+                  child: TextFont(
+                    text: widget.walletLockedMessage!,
+                    fontSize: 14,
+                    maxLines: 5,
+                    textAlign: TextAlign.center,
+                    textColor: getColor(context, "textLight"),
+                  ),
+                ),
           padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
           setSelectedWalletPk: (walletPk) {
             setState(() {
