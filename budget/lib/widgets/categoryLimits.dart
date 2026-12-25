@@ -18,6 +18,9 @@ import 'package:provider/provider.dart';
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/struct/budgetPlan.dart';
 import 'package:budget/widgets/allocationEditor.dart';
+import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/planBalance.dart';
+import 'package:budget/widgets/planBalanceLabels.dart';
 
 import 'package:budget/pages/addButton.dart';
 import 'sliverStickyLabelDivider.dart';
@@ -33,6 +36,7 @@ class CategoryLimits extends StatefulWidget {
     required this.showAddCategoryButton,
     required this.isAbsoluteSpendingLimit,
     required this.period,
+    this.showOrigin = false,
     super.key,
   });
   final bool isIncomeBudget;
@@ -44,6 +48,9 @@ class CategoryLimits extends StatefulWidget {
   final bool isAbsoluteSpendingLimit;
   // The period whose allocations are shown and edited.
   final DateTimeRange period;
+  // Whether each allocation says if it is ponctuelle or récurrente: only a
+  // budget planned per period has these.
+  final bool showOrigin;
 
   @override
   State<CategoryLimits> createState() => _CategoryLimitsState();
@@ -76,25 +83,28 @@ class _CategoryLimitsState extends State<CategoryLimits> {
               info: widget.isIncomeBudget
                   ? "category-saving-goals".tr()
                   : "category-spending-goals".tr(),
-              extraInfoWidget: StreamBuilder<double?>(
-                stream:
-                    database.watchTotalOfCategoryLimitsInBudgetWithCategories(
-                  allWallets: Provider.of<AllWallets>(context),
-                  budgetPk: widget.budgetPk,
-                  period: widget.period,
-                  categoryPks: widget.categoryFks,
-                  categoryPksExclude: widget.categoryFksExclude,
-                  isAbsoluteSpendingLimit: widget.isAbsoluteSpendingLimit,
-                ),
+              // The reste à répartir of the period, from the plan store.
+              extraInfoWidget: StreamBuilder<PlanBalance?>(
+                stream: database.watchPlanBalance(
+                    widget.budgetPk, widget.period,
+                    allWallets: Provider.of<AllWallets>(context)),
                 builder: (context, snapshot) {
-                  bool isOver = widget.isAbsoluteSpendingLimit
-                      ? (snapshot.data ?? 0) > widget.budgetLimit
-                      : (snapshot.data ?? 0) > 100;
+                  AllWallets allWallets = Provider.of<AllWallets>(context);
+                  PlanBalance balance = snapshot.data ??
+                      PlanBalance(globalAmount: 0, allocated: 0, walletFk: "");
+                  // Shown in the primary currency, like the montant global.
+                  double ratio = amountRatioToPrimaryCurrencyGivenPk(
+                      allWallets, balance.walletFk);
+                  double globalAmount = snapshot.data == null
+                      ? widget.budgetLimit
+                      : balance.globalAmount * ratio;
+                  bool isOver = balance.isExcess;
                   return CountNumber(
-                    count: snapshot.data ?? 0,
+                    count: balance.allocated * ratio,
                     duration: Duration(milliseconds: 700),
                     initialCount: 0,
                     textBuilder: (number) {
+                      double remaining = (globalAmount - number).abs();
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -108,18 +118,18 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                                         ? 0.7
                                         : 0.5),
                             text: widget.isAbsoluteSpendingLimit
-                                ? (convertToMoney(
-                                        Provider.of<AllWallets>(context),
-                                        number,
+                                ? (convertToMoney(allWallets, number,
                                         finalNumber: number) +
                                     " / " +
-                                    convertToMoney(
-                                        Provider.of<AllWallets>(context),
-                                        widget.budgetLimit))
-                                : (convertToPercent(number,
+                                    convertToMoney(allWallets, globalAmount))
+                                // In percent mode too, the resolved amounts
+                                // of the period are compared.
+                                : (convertToPercent(
+                                        globalAmount == 0
+                                            ? 0
+                                            : number / globalAmount * 100,
                                         numberDecimals: 2,
-                                        shouldRemoveTrailingZeroes: true,
-                                        finalNumber: number) +
+                                        shouldRemoveTrailingZeroes: true) +
                                     " / " +
                                     "100%"),
                           ),
@@ -134,21 +144,11 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                               textColor: isOver
                                   ? getColor(context, "expenseAmount")
                                   : getColor(context, "textLight"),
-                              text: (widget.isAbsoluteSpendingLimit
-                                      ? (convertToMoney(
-                                          Provider.of<AllWallets>(context),
-                                          (widget.budgetLimit - number).abs(),
-                                          finalNumber:
-                                              (widget.budgetLimit - number)
-                                                  .abs()))
-                                      : (convertToPercent((100 - number).abs(),
-                                          numberDecimals: 2,
-                                          shouldRemoveTrailingZeroes: true,
-                                          finalNumber: (100 - number).abs()))) +
-                                  " " +
-                                  (isOver
-                                      ? "over".tr().toLowerCase()
-                                      : "remaining".tr().toLowerCase()),
+                              text: planBalanceLabel(
+                                  context,
+                                  balance,
+                                  convertToMoney(allWallets, remaining,
+                                      finalNumber: remaining)),
                             ),
                           ),
                         ],
@@ -177,6 +177,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                               categoryFksExclude: widget.categoryFksExclude,
                               isAbsoluteSpendingLimit:
                                   widget.isAbsoluteSpendingLimit,
+                              showOrigin: widget.showOrigin,
                             )
                           : Container(
                               key: ValueKey(
@@ -223,6 +224,7 @@ class CategoryLimitEntry extends StatelessWidget {
     required this.categoryFksExclude,
     required this.isAbsoluteSpendingLimit,
     this.isSubCategory = false,
+    this.showOrigin = false,
     super.key,
   });
 
@@ -238,6 +240,8 @@ class CategoryLimitEntry extends StatelessWidget {
   final List<String>? categoryFksExclude;
   final bool isAbsoluteSpendingLimit;
   final bool isSubCategory;
+  // See CategoryLimits.showOrigin.
+  final bool showOrigin;
 
   @override
   Widget build(BuildContext context) {
@@ -247,6 +251,10 @@ class CategoryLimitEntry extends StatelessWidget {
         ? 0
         : allocationToPrimaryCurrency(
             Provider.of<AllWallets>(context, listen: true), allocation);
+    // Where the prévu of the period comes from.
+    String origin = showOrigin && allocation != null
+        ? " · " + planOriginLabel(context, allocation.origin)
+        : "";
     return StreamBuilder<List<TransactionCategory>>(
       stream: database.watchAllSubCategoriesOfMainCategory(category.categoryPk),
       builder: (context, snapshot) {
@@ -318,13 +326,15 @@ class CategoryLimitEntry extends StatelessWidget {
                                 " " +
                                 (isSubCategory == true
                                     ? "of-category".tr().toLowerCase()
-                                    : "of-budget".tr().toLowerCase())
+                                    : "of-budget".tr().toLowerCase()) +
+                                origin
                             : (convertToMoney(Provider.of<AllWallets>(context),
                                     categoryLimitAmount) +
                                 " " +
                                 (isSubCategory == true
                                     ? "of-category".tr().toLowerCase()
-                                    : "of-budget".tr().toLowerCase())),
+                                    : "of-budget".tr().toLowerCase()) +
+                                origin),
                         fontSize: 14,
                         textColor: getColor(context, "textLight"),
                       ),
@@ -458,6 +468,7 @@ class CategoryLimitEntry extends StatelessWidget {
                     budgetPk: budgetPk,
                     period: period,
                     isSubCategory: true,
+                    showOrigin: showOrigin,
                     isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
                     categoryFks: categoryFks,
                     categoryFksExclude: categoryFksExclude,

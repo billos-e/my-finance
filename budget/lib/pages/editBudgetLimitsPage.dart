@@ -135,6 +135,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           budgetPk: widget.budget.budgetPk,
           period: period,
           budgetLimit: budgetAmount,
+          showOrigin: budgetUsesPlan(widget.budget),
           showAddCategoryButton: (widget.budget.categoryFks == null ||
               widget.budget.categoryFks?.isEmpty == true),
         ),

@@ -8,11 +8,13 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetPeriod.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/struct/planBalance.dart';
 import 'package:budget/struct/streamHelpers.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 
 part 'budgetPlanActions.dart';
+part 'budgetPlanBalance.dart';
 
 /// A change of the montant global made while viewing [viewedPeriod].
 typedef GlobalAmountChange = ({
