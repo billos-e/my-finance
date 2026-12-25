@@ -23,7 +23,8 @@ import 'schema_versions.dart';
 import 'planEntriesTable.dart';
 import 'budgetPlanStore.dart';
 import 'planEntriesSync.dart';
-import 'package:budget/struct/budgetPlan.dart' show PlanEntryKind;
+import 'package:budget/struct/budgetPlan.dart'
+    show PlanEntryKind, PeriodAllocation;
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:budget/pages/activityPage.dart';
 
@@ -2996,10 +2997,12 @@ class FinanceDatabase extends _$FinanceDatabase {
         .watch();
   }
 
+  // Each category with its allocation for [period] (see budgetPlanStore.dart).
   Stream<List<CategoryWithTotal>> watchAllCategoryLimitsInBudgetWithCategory(
-      String budgetPk) {
+      String budgetPk,
+      {required DateTimeRange period}) {
     final query = (select(categories));
-    return (query.join([
+    final rows = (query.join([
       leftOuterJoin(
           categoryBudgetLimits,
           categoryBudgetLimits.categoryFk.equalsExp(categories.categoryPk) &
@@ -3017,6 +3020,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         transactionCount: -1, // This indicates that it does not have this data
       );
     }).watch();
+    return withPeriodAllocations(rows, budgetPk, period);
   }
 
   Future<bool> toggleAbsolutePercentSpendingCategoryBudgetLimits(
@@ -3084,16 +3088,20 @@ class FinanceDatabase extends _$FinanceDatabase {
     return expression;
   }
 
-  (Stream<CategoryBudgetLimit?>, Future<CategoryBudgetLimit?>) getCategoryLimit(
-      String? budgetPk, String? categoryPk) {
-    SimpleSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
-        query = (select(categoryBudgetLimits)
-          ..where((t) =>
-              evaluateIfNull(
-                  t.budgetFk.equals(budgetPk ?? "0"), budgetPk, true) &
-              evaluateIfNull(
-                  t.categoryFk.equals(categoryPk ?? "0"), categoryPk, true)));
-    return (query.watchSingleOrNull(), query.getSingleOrNull());
+  // The allocation of a category for [period] (see budgetPlanStore.dart).
+  // The future reads the plan afresh, not the shared watched one.
+  (Stream<PeriodAllocation?>, Future<PeriodAllocation?>) getCategoryLimit(
+      String budgetPk, String categoryPk, DateTimeRange period) {
+    final allocation = watchAllocations(budgetPk, period)
+        .map((allocations) => allocations[categoryPk]);
+    Future<PeriodAllocation?> current() async {
+      final budget = await (select(budgets)
+            ..where((b) => b.budgetPk.equals(budgetPk)))
+          .getSingleOrNull();
+      return budget == null ? null : getAllocation(budget, categoryPk, period);
+    }
+
+    return (allocation, current());
   }
 
   (Stream<CategoryBudgetLimit>, Future<CategoryBudgetLimit>)
@@ -5532,115 +5540,42 @@ class FinanceDatabase extends _$FinanceDatabase {
     return true;
   }
 
+  // Sums of the allocations for [period] (see budgetPlanStore.dart).
   Stream<double?> watchTotalOfCategoryLimitsInBudgetWithCategories({
     required AllWallets allWallets,
     required String budgetPk,
+    required DateTimeRange period,
     required List<String>? categoryPks,
     required List<String>? categoryPksExclude,
     required bool isAbsoluteSpendingLimit,
   }) {
-    if (isAbsoluteSpendingLimit == false) {
-      final totalAmt = categoryBudgetLimits.amount.sum();
-      JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
-          query;
-
-      query = selectOnly(categoryBudgetLimits)
-        ..join([
-          leftOuterJoin(categories,
-              categories.categoryPk.equalsExp(categoryBudgetLimits.categoryFk))
-        ])
-        ..addColumns([totalAmt])
-        ..where(categories.mainCategoryPk.isNull() &
-            categoryBudgetLimits.budgetFk.equals(budgetPk) &
-            isInCategory(
-                categoryBudgetLimits, categoryPks, categoryPksExclude));
-
-      return query.map((row) => row.read(totalAmt)).watchSingleOrNull();
-    } else {
-      List<Stream<double?>> mergedStreams = [];
-      for (TransactionWallet wallet in allWallets.list) {
-        final totalAmt = categoryBudgetLimits.amount.sum();
-        JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
-            query;
-
-        query = selectOnly(categoryBudgetLimits)
-          ..join([
-            leftOuterJoin(
-                categories,
-                categories.categoryPk
-                    .equalsExp(categoryBudgetLimits.categoryFk))
-          ])
-          ..addColumns([totalAmt])
-          ..where(categoryBudgetLimits.walletFk.equals(wallet.walletPk) &
-              categories.mainCategoryPk.isNull() &
-              categoryBudgetLimits.budgetFk.equals(budgetPk) &
-              isInCategory(
-                  categoryBudgetLimits, categoryPks, categoryPksExclude));
-
-        mergedStreams.add(query
-            .map(((row) =>
-                (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
-            .watchSingle());
-      }
-
-      return totalDoubleStream(mergedStreams);
-    }
+    return watchTotalOfAllocations(
+      allWallets: allWallets,
+      budgetPk: budgetPk,
+      period: period,
+      categoryPks: categoryPks,
+      categoryPksExclude: categoryPksExclude,
+      inAmounts: isAbsoluteSpendingLimit,
+    );
   }
 
   Stream<double?> watchTotalOfCategoryLimitsInBudgetWithSubCategories(
       {required AllWallets allWallets,
       required String mainCategoryPk,
       required String budgetPk,
+      required DateTimeRange period,
       required List<String>? categoryPks,
       required List<String>? categoryPksExclude,
       required bool isAbsoluteSpendingLimit}) {
-    if (isAbsoluteSpendingLimit == false) {
-      final totalAmt = categoryBudgetLimits.amount.sum();
-      JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
-          query;
-
-      query = selectOnly(categoryBudgetLimits)
-        ..join([
-          leftOuterJoin(categories,
-              categories.categoryPk.equalsExp(categoryBudgetLimits.categoryFk))
-        ])
-        ..addColumns([totalAmt])
-        ..where(categories.mainCategoryPk.equals(mainCategoryPk) &
-            categoryBudgetLimits.budgetFk.equals(budgetPk) &
-            isInCategory(
-                categoryBudgetLimits, categoryPks, categoryPksExclude));
-
-      return query.map((row) => row.read(totalAmt)).watchSingleOrNull();
-    } else {
-      List<Stream<double?>> mergedStreams = [];
-      for (TransactionWallet wallet in allWallets.list) {
-        final totalAmt = categoryBudgetLimits.amount.sum();
-        JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
-            query;
-
-        query = selectOnly(categoryBudgetLimits)
-          ..join([
-            leftOuterJoin(
-                categories,
-                categories.categoryPk
-                    .equalsExp(categoryBudgetLimits.categoryFk))
-          ])
-          ..addColumns([totalAmt])
-          ..where(categoryBudgetLimits.walletFk.equals(wallet.walletPk) &
-              categories.mainCategoryPk.equals(mainCategoryPk) &
-              categoryBudgetLimits.budgetFk.equals(budgetPk) &
-              isInCategory(
-                  categoryBudgetLimits, categoryPks, categoryPksExclude));
-
-        mergedStreams.add(query
-            .map(((row) =>
-                (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
-            .watchSingle());
-      }
-      return totalDoubleStream(mergedStreams);
-    }
+    return watchTotalOfAllocations(
+      allWallets: allWallets,
+      budgetPk: budgetPk,
+      period: period,
+      mainCategoryPk: mainCategoryPk,
+      categoryPks: categoryPks,
+      categoryPksExclude: categoryPksExclude,
+      inAmounts: isAbsoluteSpendingLimit,
+    );
   }
 
   Stream<double?> watchTotalAmountObjectiveLoan(
@@ -6692,7 +6627,11 @@ class FinanceDatabase extends _$FinanceDatabase {
       }).watch());
     }
 
-    return totalCategoryTotalStream(mergedStreams);
+    // Limits become the budget's allocations for the period displayed.
+    return budget == null
+        ? totalCategoryTotalStream(mergedStreams)
+        : withPeriodAllocations(totalCategoryTotalStream(mergedStreams),
+            budget.budgetPk, DateTimeRange(start: start, end: end));
 
     // Stream<List<TransactionCategory>> allCategoriesWatched =
     //     watchAllCategories();

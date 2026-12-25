@@ -7,7 +7,8 @@ import 'package:drift/drift.dart';
 /// or to a category allocation, on top of the base plan (`Budgets.amount` and
 /// `CategoryBudgetLimits`). Read and write them only through
 /// database/budgetPlanStore.dart; sync goes through
-/// database/planEntriesSync.dart. Amounts are in the budget's currency.
+/// database/planEntriesSync.dart. Amounts are in the budget's currency, or
+/// percentages for a category of a budget in percent mode.
 @DataClassName('PlanEntry')
 class PlanEntries extends Table {
   TextColumn get planEntryPk => text().clientDefault(() => uuid.v4())();

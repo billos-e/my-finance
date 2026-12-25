@@ -12,6 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
+import 'package:budget/widgets/planLockMessages.dart';
+import 'package:budget/widgets/textWidgets.dart';
 
 class EditBudgetLimitsPage extends StatefulWidget {
   const EditBudgetLimitsPage(
@@ -46,10 +48,20 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
-        context,
-        widget.budget,
-        widget.period ?? getBudgetDate(widget.budget, DateTime.now()));
+    DateTimeRange period =
+        widget.period ?? getBudgetDate(widget.budget, DateTime.now());
+    double budgetAmount =
+        periodGlobalAmountToPrimaryCurrency(context, widget.budget, period);
+
+    String limitTypeTitle = widget.budget.income == true
+        ? "saving-limit-type".tr()
+        : "spending-limit-type".tr();
+    IconData limitTypeIcon = appStateSettings["outlinedIcons"]
+        ? Icons.confirmation_num_outlined
+        : Icons.confirmation_num_rounded;
+    String limitTypeLabel(String item) => item == "true"
+        ? "amount".tr().capitalizeFirst
+        : "percent".tr().capitalizeFirst;
 
     return PageFramework(
       dragDownToDismiss: true,
@@ -61,37 +73,38 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           child: Padding(
             padding: EdgeInsetsDirectional.symmetric(
                 horizontal: getHorizontalPaddingConstrained(context)),
-            child: SettingsContainerDropdown(
-              title: widget.budget.income == true
-                  ? "saving-limit-type".tr()
-                  : "spending-limit-type".tr(),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.confirmation_num_outlined
-                  : Icons.confirmation_num_rounded,
-              initial: selectedIsAbsoluteSpendingLimit.toString(),
-              items: ["true", "false"],
-              onChanged: (value) async {
-                bool result = value == "true";
-                if (result != selectedIsAbsoluteSpendingLimit) {
-                  await database
-                      .toggleAbsolutePercentSpendingCategoryBudgetLimits(
-                    Provider.of<AllWallets>(context, listen: false),
-                    widget.budget.budgetPk,
-                    budgetAmount,
-                    !result,
-                  );
-                  await database.saveEditedBudget(
-                      widget.budget.copyWith(isAbsoluteSpendingLimit: result));
-                  setState(() {
-                    selectedIsAbsoluteSpendingLimit = result;
-                  });
-                }
-              },
-              getLabel: (item) {
-                if (item == "true") return "amount".tr().capitalizeFirst;
-                if (item == "false") return "percent".tr().capitalizeFirst;
-              },
-            ),
+            // Locked while the plan has entries: they are not converted.
+            child: Provider.of<BudgetPlans>(context)
+                    .locksSettingsOf(widget.budget)
+                ? SettingsContainer(
+                    title: limitTypeTitle,
+                    icon: limitTypeIcon,
+                    description:
+                        planLockMessage(context, PlanLockedSetting.percentMode),
+                    afterWidget: TextFont(
+                      text: limitTypeLabel(
+                          selectedIsAbsoluteSpendingLimit.toString()),
+                      fontSize: 15,
+                    ),
+                  )
+                : SettingsContainerDropdown(
+                    title: limitTypeTitle,
+                    icon: limitTypeIcon,
+                    initial: selectedIsAbsoluteSpendingLimit.toString(),
+                    items: ["true", "false"],
+                    onChanged: (value) async {
+                      bool result = value == "true";
+                      if (result != selectedIsAbsoluteSpendingLimit &&
+                          await database.switchPercentMode(widget.budget,
+                              Provider.of<AllWallets>(context, listen: false),
+                              toAmounts: result)) {
+                        setState(() {
+                          selectedIsAbsoluteSpendingLimit = result;
+                        });
+                      }
+                    },
+                    getLabel: limitTypeLabel,
+                  ),
           ),
         ),
         SliverToBoxAdapter(child: HorizontalBreak()),
@@ -101,6 +114,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           categoryFks: widget.budget.categoryFks,
           categoryFksExclude: widget.budget.categoryFksExclude,
           budgetPk: widget.budget.budgetPk,
+          period: period,
           budgetLimit: budgetAmount,
           showAddCategoryButton: (widget.budget.categoryFks == null ||
               widget.budget.categoryFks?.isEmpty == true),
