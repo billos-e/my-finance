@@ -278,4 +278,21 @@ void main() {
     expect(await firstSeen, [null, 4000]);
     expect((await second.first)['transport']!.amount, 4000);
   });
+
+  test('the allocation of a category read right after a change is fresh',
+      () async {
+    budget = await createBudget();
+    // A screen keeps the period's allocations watched.
+    final watched =
+        db.watchAllocations('courses', month(2026, 6)).listen((_) {});
+    await Future.delayed(const Duration(milliseconds: 50));
+
+    await db.setAllocation(budget, 'transport', month(2026, 6), 4000,
+        PlanChangeScope.thisPeriodOnly);
+    final read =
+        await db.getCategoryLimit('courses', 'transport', month(2026, 6)).$2;
+    await watched.cancel();
+
+    expect(read!.amount, 4000);
+  });
 }

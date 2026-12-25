@@ -3089,11 +3089,19 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   // The allocation of a category for [period] (see budgetPlanStore.dart).
+  // The future reads the plan afresh, not the shared watched one.
   (Stream<PeriodAllocation?>, Future<PeriodAllocation?>) getCategoryLimit(
       String budgetPk, String categoryPk, DateTimeRange period) {
     final allocation = watchAllocations(budgetPk, period)
         .map((allocations) => allocations[categoryPk]);
-    return (allocation, allocation.first);
+    Future<PeriodAllocation?> current() async {
+      final budget = await (select(budgets)
+            ..where((b) => b.budgetPk.equals(budgetPk)))
+          .getSingleOrNull();
+      return budget == null ? null : getAllocation(budget, categoryPk, period);
+    }
+
+    return (allocation, current());
   }
 
   (Stream<CategoryBudgetLimit>, Future<CategoryBudgetLimit>)
