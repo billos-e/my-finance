@@ -23,6 +23,7 @@ import 'schema_versions.dart';
 import 'planEntriesTable.dart';
 import 'budgetPlanStore.dart';
 import 'planEntriesSync.dart';
+import 'budgetPlanImport.dart';
 import 'package:budget/struct/budgetPlan.dart'
     show PlanEntryKind, PeriodAllocation;
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -485,6 +486,8 @@ class Budgets extends Table {
 @DataClassName('AppSetting')
 class AppSettings extends Table {
   // We can keep it as an IntColumn, there will only ever be one entry at id 0
+  // My Finance: plus, while a restored Cashew backup awaits the
+  // initialisation of its plan, a flag row at id 47 (budgetPlanImport.dart).
   IntColumn get settingsPk => integer().autoIncrement()();
   TextColumn get settingsJSON =>
       text()(); // This is the JSON stored as a string for shared prefs 'userSettings'
@@ -1198,6 +1201,16 @@ class FinanceDatabase extends _$FinanceDatabase {
           print(
               "Migration Version Before: " + details.versionBefore.toString());
           print("Migration Version After: " + details.versionNow.toString());
+
+          // My Finance: a restored Cashew backup (budgetPlanImport.dart).
+          if (details.versionBefore! <= lastCashewSchemaVersion) {
+            try {
+              await markCashewImportPending();
+            } catch (e) {
+              print("Migration Error: Error marking the Cashew import " +
+                  e.toString());
+            }
+          }
 
           if (details.versionBefore! < 42) {
             // Migration 41to42
