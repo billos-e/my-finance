@@ -137,10 +137,7 @@ class BudgetHistoryLineGraph extends StatelessWidget {
 
     double minY = double.infinity;
     double maxY = double.negativeInfinity;
-    for (List<FlSpot> spots in [
-      ...filteredSpotsFixedX,
-      if (plannedSpots != null) plannedSpots
-    ]) {
+    for (List<FlSpot> spots in filteredSpotsFixedX) {
       for (FlSpot flSpot in spots) {
         if (flSpot.y < minY) {
           minY = flSpot.y;
@@ -196,7 +193,11 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       spots: filteredSpotsFixedX,
       initialSpots: initialSpotsAll,
       plannedSpots: plannedSpots,
-      maxY: forceMaxY ?? maxY,
+      // Keep each shown period's prévu in view.
+      maxY: [
+        forceMaxY ?? maxY,
+        ...?plannedSpots?.map((spot) => spot.y),
+      ].reduce(max),
       minY: minY,
       extraCategorySpots: extraCategorySpotsFilteredFixedX,
       categoriesMapped: categoriesMapped,
@@ -503,9 +504,8 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                 return lineBarsSpot.asMap().entries.map((entry) {
                   LineBarSpot lineBarSpot = entry.value;
                   int index = entry.key;
-                  // hide touch data for the overage line and the prévu line
-                  if (lineBarSpot.bar.color == Colors.transparent ||
-                      isPlannedLineBar(lineBarSpot.bar)) {
+                  // hide touch data for the prévu line
+                  if (isPlannedLineBar(lineBarSpot.bar)) {
                     return null;
                   }
                   DateTimeRange? dateRange;

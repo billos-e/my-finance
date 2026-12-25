@@ -392,10 +392,6 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                                       widget.budget),
                                         ));
                                       }
-                                      // Keep each period's prévu in view.
-                                      for (double planned in plannedPerPeriod) {
-                                        if (planned > maxY) maxY = planned;
-                                      }
                                       return StreamBuilder<List<double?>>(
                                         stream: mergedStreamsCategoriesTotal,
                                         builder: (context,
@@ -492,7 +488,12 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                             ),
                                             dateRanges: dateTimeRanges,
                                             spots: [spots],
-                                            plannedPerPeriod: plannedPerPeriod,
+                                            // On the categories' scale, the
+                                            // montant global is out of view.
+                                            plannedPerPeriod:
+                                                selectedCategoryFks.isEmpty
+                                                    ? plannedPerPeriod
+                                                    : null,
                                             budget: widget.budget,
                                             extraCategorySpots:
                                                 categorySpentPoints,

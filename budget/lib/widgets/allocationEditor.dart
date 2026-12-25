@@ -67,8 +67,9 @@ void openAllocationEditor(
           allocation: allocation,
           usesPlan: usesPlan,
           // A period that has ended is corrected for itself only.
-          canStop: !periodHasEnded(
-              (start: period.start, end: period.end), DateTime.now()),
+          canStop: planChangeScopesFor(
+                  (start: period.start, end: period.end), DateTime.now())
+              .contains(PlanChangeScope.fromThisPeriodOn),
           onAction: (selected) {
             action = selected;
             popRoute(context);
@@ -186,7 +187,7 @@ class AllocationActions extends StatelessWidget {
   const AllocationActions({
     required this.allocation,
     required this.usesPlan,
-    this.canStop = true,
+    required this.canStop,
     required this.onAction,
     super.key,
   });
