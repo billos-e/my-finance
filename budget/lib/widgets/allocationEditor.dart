@@ -7,6 +7,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/struct/pastPeriodCorrection.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -65,6 +66,10 @@ void openAllocationEditor(
       : AllocationActions(
           allocation: allocation,
           usesPlan: usesPlan,
+          // A period that has ended is corrected for itself only.
+          canStop: planChangeScopesFor(
+                  (start: period.start, end: period.end), DateTime.now())
+              .contains(PlanChangeScope.fromThisPeriodOn),
           onAction: (selected) {
             action = selected;
             popRoute(context);
@@ -175,19 +180,21 @@ void openAllocationEditor(
 enum AllocationAction { remove, stop }
 
 /// Buttons of the allocation editor: remove the ponctuelle of the period
-/// (the récurrente comes back), or stop the allocation from the period on.
-/// A budget without plan only removes its single limit. Empty when the
-/// category has no allocation.
+/// (the récurrente comes back), or stop the allocation from the period on,
+/// unless [canStop] is false. A budget without plan only removes its single
+/// limit. Empty when the category has no allocation.
 class AllocationActions extends StatelessWidget {
   const AllocationActions({
     required this.allocation,
     required this.usesPlan,
+    required this.canStop,
     required this.onAction,
     super.key,
   });
 
   final PeriodAllocation? allocation;
   final bool usesPlan;
+  final bool canStop;
   final void Function(AllocationAction action) onAction;
 
   @override
@@ -201,7 +208,7 @@ class AllocationActions extends StatelessWidget {
       else ...[
         if (allocation.origin == PlanOrigin.oneOff)
           (strings.removeOneOff, AllocationAction.remove),
-        (strings.stopFromThisPeriodOn, AllocationAction.stop),
+        if (canStop) (strings.stopFromThisPeriodOn, AllocationAction.stop),
       ],
     ];
     return Padding(
