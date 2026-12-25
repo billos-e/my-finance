@@ -33,10 +33,11 @@ extension BudgetPlanStore on FinanceDatabase {
       BudgetPlans(await _entriesOf(budget.budgetPk))
           .globalAmount(budget, period);
 
-  /// The plan of every budget, updated on each change. Widgets read it from
-  /// the provider in widgets/watchBudgetPlans.dart.
+  /// The plan of every budget, updated on each change, without the entries
+  /// of a deleted category. Widgets read it from the provider in
+  /// widgets/watchBudgetPlans.dart.
   Stream<BudgetPlans> watchBudgetPlans() =>
-      select(planEntries).watch().map(BudgetPlans.new);
+      _watchPlanTables(() async => BudgetPlans(await _liveEntries()));
 
   /// Saves an edited budget. A budget using the plan keeps its stored base
   /// amount whatever [edited] carries, and [change] goes to its plan, in the
@@ -51,7 +52,7 @@ extension BudgetPlanStore on FinanceDatabase {
     return transaction(() async {
       final stored = await getBudgetInstance(edited.budgetPk);
       var budget = edited;
-      if (BudgetPlans(await _entriesOf(stored.budgetPk))
+      if (BudgetPlans(await _liveEntries(stored.budgetPk))
           .locksSettingsOf(stored)) {
         budget = budget.copyWith(
             walletFk: stored.walletFk,

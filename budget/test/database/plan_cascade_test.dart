@@ -108,6 +108,69 @@ void main() {
     });
   });
 
+  test('a copied plan breaks ties between changes as the original does',
+      () async {
+    // Two one-off changes, a second apart, in two fortnights...
+    await db.into(db.budgets).insert(BudgetsCompanion.insert(
+          budgetPk: const Value('quinzaine'),
+          name: 'quinzaine',
+          amount: 100000,
+          startDate: DateTime(2026, 1, 5),
+          endDate: DateTime(2026, 1, 5),
+          periodLength: 2,
+          reoccurrence: const Value(BudgetReoccurence.weekly),
+          order: 0,
+        ));
+    final fortnightly = await db.getBudgetInstance('quinzaine');
+    await db.setGlobalAmount(
+        fortnightly,
+        DateTimeRange(start: DateTime(2026, 1, 19), end: DateTime(2026, 2, 1)),
+        60000,
+        PlanChangeScope.thisPeriodOnly);
+    await Future.delayed(const Duration(milliseconds: 1100));
+    await db.setGlobalAmount(
+        fortnightly,
+        DateTimeRange(start: DateTime(2026, 1, 5), end: DateTime(2026, 1, 18)),
+        40000,
+        PlanChangeScope.thisPeriodOnly);
+    // ...both in January once the budget is monthly.
+    final original = fortnightly.copyWith(
+      reoccurrence: const Value(BudgetReoccurence.monthly),
+      periodLength: 1,
+      startDate: DateTime(2026, 1, 1),
+    );
+    await db.update(db.budgets).replace(original);
+    final copy = await createBudget('copie');
+
+    await db.copyPlanOfBudget(from: original.budgetPk, to: copy.budgetPk);
+
+    expect(await db.getGlobalAmount(original, month(2026, 1)), 40000);
+    expect(await db.getGlobalAmount(copy, month(2026, 1)), 40000);
+  });
+
+  test('a custom budget has no plan to copy', () async {
+    final original = await createBudget('courses');
+    await db.setGlobalAmount(
+        original, month(2026, 3), 150000, PlanChangeScope.thisPeriodOnly);
+    await db.saveEditedBudget(
+        original.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
+    final copy = await createBudget('copie');
+    await db.saveEditedBudget(
+        copy.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
+
+    await db.copyPlanOfBudget(from: original.budgetPk, to: copy.budgetPk);
+
+    // The copy's settings stay free, and back to monthly it has no plan.
+    final custom = await db.getBudgetInstance('copie');
+    expect((await db.watchBudgetPlans().first).locksSettingsOf(custom), false);
+    await db.saveEditedBudget(
+        custom.copyWith(reoccurrence: const Value(BudgetReoccurence.monthly)));
+    expect(
+        await db.getGlobalAmount(
+            await db.getBudgetInstance('copie'), month(2026, 3)),
+        100000);
+  });
+
   group('deleting a category', () {
     late Budget courses;
     late Budget maison;

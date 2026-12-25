@@ -1,6 +1,7 @@
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/database/planEntriesSync.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/budgetPeriod.dart';
 import 'package:budget/struct/budgetPlan.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -8,13 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/in_memory_database.dart';
 
-// Switching a budget between percentages and amounts converts its plan
-// entries, each with the montant global of its period: a ponctuelle with its
-// own period's, a récurrente with its start period's. Examples from
-// docs/cashew-budgetisation.md.
+// Switching a budget between percentages and amounts changes only the unit:
+// the prévu of every period, past or future, stays the same, or the switch
+// is refused and nothing changes.
 void main() {
   late FinanceDatabase db;
   final noWallets = AllWallets(list: [], indexedByPk: {});
+  const categoryPks = ['transport', 'carburant', 'vetements'];
 
   setUp(() async {
     db = openInMemoryDatabase();
@@ -33,249 +34,328 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<Budget> createBudget({required bool percent}) async {
+  Future<Budget> createBudget({
+    required bool percent,
+    BudgetReoccurence reoccurrence = BudgetReoccurence.monthly,
+    int periodLength = 1,
+    DateTime? startDate,
+  }) async {
     await db.into(db.budgets).insert(BudgetsCompanion.insert(
           budgetPk: const Value('courses'),
           name: 'Courses',
           amount: 100000,
-          startDate: DateTime(2026, 1, 1),
-          endDate: DateTime(2026, 1, 1),
-          periodLength: 1,
-          reoccurrence: const Value(BudgetReoccurence.monthly),
+          startDate: startDate ?? DateTime(2026, 1, 1),
+          endDate: startDate ?? DateTime(2026, 1, 1),
+          periodLength: periodLength,
+          reoccurrence: Value(reoccurrence),
           order: 0,
           isAbsoluteSpendingLimit: Value(!percent),
         ));
     return db.getBudgetInstance('courses');
   }
 
-  DateTimeRange month(int m) =>
-      DateTimeRange(start: DateTime(2026, m, 1), end: DateTime(2026, m + 1, 0));
+  Future<Budget> current() => db.getBudgetInstance('courses');
 
-  Future<Budget> switchTo({required bool amounts}) async {
-    final budget = await db.getBudgetInstance('courses');
-    expect(await db.switchPercentMode(budget, noWallets, toAmounts: amounts),
-        true);
-    final switched = await db.getBudgetInstance('courses');
-    expect(switched.isAbsoluteSpendingLimit, amounts);
-    return switched;
-  }
+  DateTimeRange month(int m, [int year = 2026]) =>
+      DateTimeRange(start: DateTime(year, m, 1), end: DateTime(year, m + 1, 0));
 
-  Future<PeriodAllocation?> allocationIn(String category, int m) async => db
-      .getAllocation(await db.getBudgetInstance('courses'), category, month(m));
-
-  Future<double?> amountIn(String category, int m) async =>
-      (await allocationIn(category, m))?.amount;
-
-  Future<double?> percentIn(String category, int m) async =>
-      (await allocationIn(category, m))?.percent;
-
-  // Every allocation of every month of 2026, as amounts.
-  Future<Map<String, double?>> yearOfAllocations() async => {
-        for (var m = 1; m <= 12; m++)
-          for (final c in ['transport', 'carburant', 'vetements'])
-            '$c in month $m': await amountIn(c, m),
-      };
-
-  group('the scoping note\'s 20 % and 120 000 in June', () {
-    test(
-        'a récurrente of 20 000 from January becomes 20 %, '
-        'so June\'s prévu goes to 24 000', () async {
-      final budget = await createBudget(percent: false);
-      await db.setGlobalAmount(
-          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
-      await db.setAllocation(budget, 'transport', month(1), 20000,
-          PlanChangeScope.fromThisPeriodOn);
-
-      await switchTo(amounts: false);
-
-      expect(await percentIn('transport', 1), 20);
-      expect(await amountIn('transport', 5), 20000);
-      expect(await amountIn('transport', 6), 24000);
-      expect(await amountIn('transport', 7), 20000);
-      // The montant global is an amount in both modes.
-      final switched = await db.getBudgetInstance('courses');
-      expect(await db.getGlobalAmount(switched, month(6)), 120000);
-    });
-
-    test(
-        'a récurrente of 20 % from January becomes 20 000, '
-        'so June\'s prévu goes from 24 000 to 20 000', () async {
-      final budget = await createBudget(percent: true);
-      await db.setGlobalAmount(
-          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
-      await db.setAllocation(
-          budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
-      expect(await amountIn('transport', 6), 24000);
-
-      await switchTo(amounts: true);
-
-      expect(await amountIn('transport', 1), 20000);
-      expect(await amountIn('transport', 6), 20000);
-      expect(await amountIn('transport', 7), 20000);
-      expect(await percentIn('transport', 6), isNull);
-    });
-
-    test(
-        'a récurrente of 20 % from June becomes 24 000, '
-        'so July\'s prévu goes from 20 000 to 24 000', () async {
-      final budget = await createBudget(percent: true);
-      await db.setGlobalAmount(
-          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
-      await db.setAllocation(
-          budget, 'transport', month(6), 20, PlanChangeScope.fromThisPeriodOn);
-      expect(await amountIn('transport', 7), 20000);
-
-      await switchTo(amounts: true);
-
-      expect(await amountIn('transport', 6), 24000);
-      expect(await amountIn('transport', 7), 24000);
-    });
-
-    test('a ponctuelle converts with its own period\'s montant global',
-        () async {
-      final budget = await createBudget(percent: false);
-      await db.setGlobalAmount(
-          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
-      await db.setAllocation(
-          budget, 'transport', month(6), 30000, PlanChangeScope.thisPeriodOnly);
-
-      await switchTo(amounts: false);
-      expect(await percentIn('transport', 6), 25);
-      expect(await amountIn('transport', 6), 30000);
-
-      await switchTo(amounts: true);
-      expect(await amountIn('transport', 6), 30000);
-    });
-
-    test('Cashew\'s limits still convert with the base amount', () async {
-      final budget = await createBudget(percent: false);
-      await db.createOrUpdateCategoryLimit(
+  // A Cashew category limit: the base plan of the category.
+  Future<void> addBaseLimit(String category, double amount) =>
+      db.createOrUpdateCategoryLimit(
         insert: true,
         CategoryBudgetLimit(
           categoryLimitPk: '-1',
-          categoryFk: 'transport',
+          categoryFk: category,
           budgetFk: 'courses',
-          amount: 20000,
+          amount: amount,
           walletFk: '0',
         ),
       );
+
+  Future<double?> amountIn(String category, DateTimeRange period) async =>
+      (await db.getAllocation(await current(), category, period))?.amount;
+
+  // The prévu of the montant global and of each category, to the cent, in
+  // each of the budget's periods from 2024 to 2028.
+  Future<Map<String, double?>> plannedAmounts() async {
+    final budget = await current();
+    final cents = (double? v) => v == null ? null : (v * 100).round() / 100;
+    final result = <String, double?>{};
+    var day = DateTime(2024, 1, 2, 12);
+    while (day.year < 2029) {
+      final p = budgetPeriodContaining(
+        cycle: BudgetCycle.values.byName(budget.reoccurrence!.name),
+        periodLength: budget.periodLength,
+        startDate: budget.startDate,
+        endDate: budget.endDate,
+        date: day,
+      );
+      final period = DateTimeRange(start: p.start, end: p.end);
+      final label = '${p.start.toIso8601String().substring(0, 10)}';
+      result['global $label'] = cents(await db.getGlobalAmount(budget, period));
+      for (final c in categoryPks) {
+        result['$c $label'] = cents(await amountIn(c, period));
+      }
+      // A custom budget has a single period.
+      if (budget.reoccurrence == BudgetReoccurence.custom) break;
+      day = DateTime(p.end.year, p.end.month, p.end.day + 1, 12);
+    }
+    return result;
+  }
+
+  Future<void> switchTo({required bool amounts}) async {
+    expect(
+        await db.switchPercentMode(await current(), noWallets,
+            toAmounts: amounts),
+        isNull);
+    expect((await current()).isAbsoluteSpendingLimit, amounts);
+  }
+
+  // Switches to the other unit and back, the prévu of every period unchanged.
+  Future<void> expectRoundTripKeepsPlannedAmounts() async {
+    final before = await plannedAmounts();
+    final inAmounts = (await current()).isAbsoluteSpendingLimit;
+    await switchTo(amounts: !inAmounts);
+    expect(await plannedAmounts(), before);
+    await switchTo(amounts: inAmounts);
+    expect(await plannedAmounts(), before);
+  }
+
+  // Tries to switch, refused for [reason], with nothing changed.
+  Future<void> expectRefused(PercentSwitchRefusal reason) async {
+    final before = await plannedAmounts();
+    final inAmounts = (await current()).isAbsoluteSpendingLimit;
+    final entries = await db.select(db.planEntries).get();
+    final limits = await db.select(db.categoryBudgetLimits).get();
+
+    expect(
+        await db.switchPercentMode(await current(), noWallets,
+            toAmounts: !inAmounts),
+        reason);
+
+    expect((await current()).isAbsoluteSpendingLimit, inAmounts);
+    expect(await plannedAmounts(), before);
+    // Nothing written: no modification for sync to send.
+    expect(await db.select(db.planEntries).get(), entries);
+    expect(await db.select(db.categoryBudgetLimits).get(), limits);
+  }
+
+  group('the prévu of every period stays the same', () {
+    test(
+        'carburant at 6 000 in June under transport at 20 000 from January, '
+        'with June\'s montant global at 120 000', () async {
+      final budget = await createBudget(percent: false);
+      await db.setAllocation(budget, 'transport', month(1), 20000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setGlobalAmount(
+          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'carburant', month(6), 6000, PlanChangeScope.thisPeriodOnly);
+      final before = await plannedAmounts();
+
+      await switchTo(amounts: false);
+      expect(await plannedAmounts(), before);
+      expect(await amountIn('carburant', month(6)), closeTo(6000, 0.005));
+      expect(await amountIn('transport', month(6)), closeTo(20000, 0.005));
+
+      await switchTo(amounts: true);
+      expect(await plannedAmounts(), before);
+      // Stored to the cent, without floating-point noise.
+      expect(await amountIn('carburant', month(6)), 6000);
+      expect(await amountIn('transport', month(6)), 20000);
+    });
+
+    test('a récurrente of 20 % keeps 24 000 in June and 20 000 elsewhere',
+        () async {
+      final budget = await createBudget(percent: true);
+      await db.setAllocation(
+          budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
       await db.setGlobalAmount(
           budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
 
-      await switchTo(amounts: false);
+      await switchTo(amounts: true);
 
-      expect(await percentIn('transport', 6), 20);
-      expect(await amountIn('transport', 6), 24000);
-      expect((await allocationIn('transport', 6))!.origin, PlanOrigin.base);
+      expect(await amountIn('transport', month(5)), 20000);
+      expect(await amountIn('transport', month(6)), 24000);
+      expect(await amountIn('transport', month(7)), 20000);
+      await expectRoundTripKeepsPlannedAmounts();
+    });
+
+    test('Cashew\'s limits, with montants globaux that differ from the base',
+        () async {
+      final budget = await createBudget(percent: false);
+      await addBaseLimit('transport', 20000);
+      await addBaseLimit('carburant', 5000);
+      await db.setGlobalAmount(
+          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
+      await db.setGlobalAmount(
+          budget, month(9), 150000, PlanChangeScope.fromThisPeriodOn);
+
+      await expectRoundTripKeepsPlannedAmounts();
+    });
+
+    test('Cashew\'s percentages, with montants globaux that differ', () async {
+      final budget = await createBudget(percent: true);
+      await addBaseLimit('transport', 20);
+      await addBaseLimit('carburant', 50);
+      await db.setGlobalAmount(
+          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
+      await db.setGlobalAmount(
+          budget, month(9), 150000, PlanChangeScope.fromThisPeriodOn);
+
+      await expectRoundTripKeepsPlannedAmounts();
+    });
+
+    test('a plan with every kind of entry, from amounts', () async {
+      final budget = await createBudget(percent: false);
+      await addBaseLimit('vetements', 8000);
+      await db.setGlobalAmount(
+          budget, month(3), 150000, PlanChangeScope.fromThisPeriodOn);
+      await db.setGlobalAmount(
+          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
+      await db.setGlobalAmount(
+          budget, month(2, 2027), 90000, PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(budget, 'transport', month(1), 30000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'transport', month(3), 45000, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'transport', month(5), 0, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(budget, 'carburant', month(2), 6000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'carburant', month(3), 9000, PlanChangeScope.thisPeriodOnly);
+      // Under a parent at 0, a subcategory can only be 0 in percent mode.
+      await db.setAllocation(
+          budget, 'carburant', month(5), 0, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'vetements', month(4), 10000, PlanChangeScope.thisPeriodOnly);
+      await db.stopAllocation(budget, 'carburant', month(10));
+      await db.stopAllocation(budget, 'transport', month(11));
+
+      await expectRoundTripKeepsPlannedAmounts();
+    });
+
+    test('a plan with every kind of entry, from percentages', () async {
+      final budget = await createBudget(percent: true);
+      await addBaseLimit('transport', 20);
+      await db.setGlobalAmount(
+          budget, month(3), 150000, PlanChangeScope.fromThisPeriodOn);
+      await db.setGlobalAmount(
+          budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'transport', month(2), 30, PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'transport', month(5), 0, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'carburant', month(2), 50, PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'carburant', month(3), 25, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'vetements', month(1), 10, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(budget, 'vetements', month(8), 33.3,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.stopAllocation(budget, 'carburant', month(10));
+      await db.stopAllocation(budget, 'transport', month(10));
+
+      await expectRoundTripKeepsPlannedAmounts();
+    });
+
+    test('a two-week cycle', () async {
+      final budget = await createBudget(
+        percent: false,
+        reoccurrence: BudgetReoccurence.weekly,
+        periodLength: 2,
+        startDate: DateTime(2026, 1, 5),
+      );
+      DateTimeRange fortnight(DateTime start) => DateTimeRange(
+          start: start, end: DateTime(start.year, start.month, start.day + 13));
+      await db.setAllocation(
+          budget,
+          'transport',
+          fortnight(DateTime(2026, 1, 5)),
+          10000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setGlobalAmount(budget, fortnight(DateTime(2026, 2, 2)), 80000,
+          PlanChangeScope.thisPeriodOnly);
+      await db.setGlobalAmount(budget, fortnight(DateTime(2026, 3, 2)), 50000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget,
+          'carburant',
+          fortnight(DateTime(2026, 2, 2)),
+          4000,
+          PlanChangeScope.thisPeriodOnly);
+
+      await expectRoundTripKeepsPlannedAmounts();
     });
   });
 
-  test('a subcategory converts relative to its parent\'s allocation', () async {
-    final budget = await createBudget(percent: false);
-    await db.setAllocation(
-        budget, 'transport', month(1), 30000, PlanChangeScope.fromThisPeriodOn);
-    await db.setAllocation(
-        budget, 'transport', month(3), 45000, PlanChangeScope.thisPeriodOnly);
-    await db.setAllocation(
-        budget, 'carburant', month(2), 6000, PlanChangeScope.fromThisPeriodOn);
-    await db.setAllocation(
-        budget, 'carburant', month(3), 9000, PlanChangeScope.thisPeriodOnly);
+  group('refused, with nothing written', () {
+    test(
+        'carburant at 6 000 from February while transport only has an '
+        'allocation from March', () async {
+      final budget = await createBudget(percent: false);
+      await db.setAllocation(budget, 'carburant', month(2), 6000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(budget, 'transport', month(3), 30000,
+          PlanChangeScope.fromThisPeriodOn);
 
-    await switchTo(amounts: false);
+      await expectRefused(PercentSwitchRefusal.noParentAllocation);
+    });
 
-    expect(await percentIn('carburant', 2), 20);
-    expect(await amountIn('carburant', 2), 6000);
-    expect(await percentIn('carburant', 3), 20);
-    expect(await amountIn('carburant', 3), 9000);
+    test('a percentage of a parent stopped from some period', () async {
+      final budget = await createBudget(percent: true);
+      await db.setAllocation(
+          budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'carburant', month(1), 50, PlanChangeScope.fromThisPeriodOn);
+      await db.stopAllocation(budget, 'transport', month(6));
+
+      await expectRefused(PercentSwitchRefusal.noParentAllocation);
+    });
+
+    test('carburant at 6 000 under transport at 0 for one period', () async {
+      final budget = await createBudget(percent: false);
+      await db.setAllocation(budget, 'transport', month(1), 30000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(budget, 'carburant', month(1), 6000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'transport', month(5), 0, PlanChangeScope.thisPeriodOnly);
+
+      await expectRefused(PercentSwitchRefusal.zeroReference);
+    });
+
+    test('10 000 over a montant global of 0', () async {
+      final budget = await createBudget(percent: false);
+      await db.setGlobalAmount(
+          budget, month(8), 0, PlanChangeScope.thisPeriodOnly);
+      await db.setAllocation(
+          budget, 'vetements', month(8), 10000, PlanChangeScope.thisPeriodOnly);
+
+      await expectRefused(PercentSwitchRefusal.zeroReference);
+    });
+
+    test('a custom budget with plan entries', () async {
+      final budget = await createBudget(percent: true);
+      await db.setAllocation(
+          budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
+      await db.saveEditedBudget(
+          budget.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
+
+      await expectRefused(PercentSwitchRefusal.lockedBudget);
+    });
   });
 
-  test(
-      'a subcategory without parent allocation converts with the montant '
-      'global, as Cashew does for its limits', () async {
-    final budget = await createBudget(percent: false);
-    await db.setAllocation(
-        budget, 'carburant', month(2), 5000, PlanChangeScope.thisPeriodOnly);
-
-    await switchTo(amounts: false);
-    // No parent allocation, none for the subcategory in percent mode.
-    expect(await allocationIn('carburant', 2), isNull);
-
-    await switchTo(amounts: true);
-    expect(await amountIn('carburant', 2), 5000);
-  });
-
-  test(
-      'a subcategory\'s récurrente starting without parent allocation is '
-      'then a percentage of the parent\'s later allocation', () async {
-    final budget = await createBudget(percent: false);
-    await db.setAllocation(
-        budget, 'carburant', month(2), 6000, PlanChangeScope.fromThisPeriodOn);
-    await db.setAllocation(
-        budget, 'transport', month(3), 30000, PlanChangeScope.fromThisPeriodOn);
-
-    await switchTo(amounts: false);
-
-    // 6 000 over February's montant global of 100 000, then of 30 000.
-    expect(await percentIn('carburant', 4), 6);
-    expect(await amountIn('carburant', 4), 1800);
-  });
-
-  test('zero stays zero, no allocation stays none', () async {
-    final budget = await createBudget(percent: false);
-    await db.setAllocation(
-        budget, 'transport', month(1), 30000, PlanChangeScope.fromThisPeriodOn);
-    await db.setAllocation(
-        budget, 'transport', month(5), 0, PlanChangeScope.thisPeriodOnly);
-    await db.stopAllocation(budget, 'transport', month(10));
-
-    await switchTo(amounts: false);
-    expect(await percentIn('transport', 5), 0);
-    expect(await amountIn('transport', 5), 0);
-    expect(await allocationIn('transport', 10), isNull);
-
-    await switchTo(amounts: true);
-    expect(await amountIn('transport', 5), 0);
-    expect(await allocationIn('transport', 10), isNull);
-  });
-
-  test('an amount over a montant global of zero becomes 0 %', () async {
+  test('zero over a montant global of 0 stays zero', () async {
     final budget = await createBudget(percent: false);
     await db.setGlobalAmount(
         budget, month(8), 0, PlanChangeScope.thisPeriodOnly);
     await db.setAllocation(
-        budget, 'vetements', month(8), 10000, PlanChangeScope.thisPeriodOnly);
+        budget, 'vetements', month(8), 0, PlanChangeScope.thisPeriodOnly);
 
-    await switchTo(amounts: false);
-
-    expect(await percentIn('vetements', 8), 0);
-    expect(await amountIn('vetements', 8), 0);
-  });
-
-  test('amounts to percentages and back gives the same plan', () async {
-    final budget = await createBudget(percent: false);
-    await db.setGlobalAmount(
-        budget, month(3), 150000, PlanChangeScope.fromThisPeriodOn);
-    await db.setGlobalAmount(
-        budget, month(6), 120000, PlanChangeScope.thisPeriodOnly);
-    await db.setAllocation(
-        budget, 'transport', month(1), 30000, PlanChangeScope.fromThisPeriodOn);
-    await db.setAllocation(
-        budget, 'transport', month(3), 45000, PlanChangeScope.thisPeriodOnly);
-    await db.setAllocation(
-        budget, 'transport', month(5), 0, PlanChangeScope.thisPeriodOnly);
-    await db.stopAllocation(budget, 'transport', month(10));
-    await db.setAllocation(
-        budget, 'carburant', month(2), 6000, PlanChangeScope.fromThisPeriodOn);
-    await db.setAllocation(
-        budget, 'carburant', month(3), 9000, PlanChangeScope.thisPeriodOnly);
-    await db.setAllocation(
-        budget, 'vetements', month(1), 10000, PlanChangeScope.thisPeriodOnly);
-    final before = await yearOfAllocations();
-
-    await switchTo(amounts: false);
-    await switchTo(amounts: true);
-
-    expect(await yearOfAllocations(), before);
+    await expectRoundTripKeepsPlannedAmounts();
   });
 
   test('the converted plan reaches the other device through sync', () async {
@@ -297,27 +377,41 @@ void main() {
         now.year, now.month, now.day, now.hour, now.minute, now.second + 1);
     await Future.delayed(
         lastSynced.difference(now) + const Duration(milliseconds: 5));
-    final switched = await switchTo(amounts: false);
+    await switchTo(amounts: false);
     // The budget itself syncs on its own, with Cashew's mechanism.
+    final switched = await current();
     await pwa.into(pwa.budgets).insert(switched);
     await pwa.processSyncLogs(await db.getPlanEntrySyncLogs(lastSynced));
 
-    final june = await pwa.getAllocation(switched, 'transport', month(6));
-    expect(june!.percent, 20);
-    expect(june.amount, 24000);
+    for (final m in [5, 6, 7]) {
+      expect((await pwa.getAllocation(switched, 'transport', month(m)))!.amount,
+          closeTo(20000, 0.005));
+    }
+    expect((await pwa.getAllocation(switched, 'transport', month(5)))!.percent,
+        20);
   });
 
-  test('a custom budget with plan entries stays locked', () async {
+  test('an entry of a category deleted on another device locks nothing',
+      () async {
     final budget = await createBudget(percent: true);
-    await db.setAllocation(
-        budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
-    await db.saveEditedBudget(
-        budget.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
-    final custom = await db.getBudgetInstance('courses');
+    // Sync brings an entry whose category is already deleted here.
+    await db.processSyncLogs([
+      for (final log in await () async {
+        final phone = openInMemoryDatabase();
+        addTearDown(phone.close);
+        await phone.into(phone.budgets).insert(budget);
+        await phone.into(phone.categories).insert(CategoriesCompanion.insert(
+            categoryPk: const Value('cadeaux'), name: 'cadeaux', order: 0));
+        await phone.setAllocation(
+            budget, 'cadeaux', month(1), 20, PlanChangeScope.fromThisPeriodOn);
+        return phone.getPlanEntrySyncLogs(DateTime(0));
+      }())
+        log,
+    ]);
 
-    expect(
-        await db.switchPercentMode(custom, noWallets, toAmounts: true), false);
-    expect(
-        (await db.getBudgetInstance('courses')).isAbsoluteSpendingLimit, false);
+    expect((await db.watchBudgetPlans().first).locksSettingsOf(budget), false);
+    await db.saveEditedBudget(budget.copyWith(walletFk: 'autre'));
+    expect((await current()).walletFk, 'autre');
+    await switchTo(amounts: true);
   });
 }

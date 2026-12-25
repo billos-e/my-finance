@@ -368,8 +368,8 @@ void main() {
       final budget = await createBudget(amount: 100000, percent: true);
       await addBaseLimit('transport', 20);
 
-      expect(
-          await db.switchPercentMode(budget, noWallets, toAmounts: true), true);
+      expect(await db.switchPercentMode(budget, noWallets, toAmounts: true),
+          isNull);
 
       final switched = await db.getBudgetInstance('courses');
       expect(switched.isAbsoluteSpendingLimit, true);
@@ -426,7 +426,7 @@ void main() {
         await db.switchPercentMode(
             custom, AllWallets(list: [], indexedByPk: {}),
             toAmounts: true),
-        false);
+        PercentSwitchRefusal.lockedBudget);
     await db.saveEditedBudget(
         custom.copyWith(reoccurrence: const Value(BudgetReoccurence.monthly)));
 

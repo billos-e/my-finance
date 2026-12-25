@@ -4,64 +4,116 @@
 // every deletion goes through its _deleteEntries.
 part of 'budgetPlanStore.dart';
 
+/// Why switching a budget between percentages and amounts was refused.
+/// Nothing is written then.
+enum PercentSwitchRefusal {
+  /// A custom or shared budget whose plan has entries: without periods, they
+  /// can't be converted (see [PercentModeLock.locksPercentModeOf]).
+  lockedBudget,
+
+  /// In some period, an allocation that is not zero is over a montant global
+  /// or a parent allocation of zero: it has no percentage.
+  zeroReference,
+
+  /// In some period, a subcategory is planned while its parent has no
+  /// allocation: in percent mode it would have none.
+  noParentAllocation,
+}
+
 extension BudgetPlanActions on FinanceDatabase {
-  /// Switches [budget] between percentages and amounts. Cashew's limits
-  /// convert with the base amount, as in Cashew. Each allocation entry
-  /// converts with the montant global of its period: a ponctuelle with its
-  /// own period's, a récurrente with its start period's, so the prévu of a
-  /// later period it covers changes when that period's montant global
-  /// differs. A subcategory's entry converts with its parent's allocation in
-  /// that period, or, without one, with the montant global, as Cashew does
-  /// for its limits. Over zero, an amount becomes 0 %. Refused, with false,
-  /// when the percent mode is locked (see [PercentModeLock.locksPercentModeOf]).
-  Future<bool> switchPercentMode(Budget budget, AllWallets allWallets,
+  /// Switches [budget] between percentages and amounts, changing only the
+  /// unit: the prévu of every period, past or future, stays the same, for
+  /// the montant global, every allocation and Cashew's limits. Where one
+  /// converted value can't hold for every period it covers, because the
+  /// montant global or the parent's allocation changes between them, the
+  /// switch adds entries at those periods: a ponctuelle for a change in a
+  /// single period, a récurrente from the period on otherwise. Amounts are
+  /// stored to the cent. Returns null once switched, or why it was refused.
+  Future<PercentSwitchRefusal?> switchPercentMode(
+      Budget budget, AllWallets allWallets,
       {required bool toAmounts}) {
     return transaction(() async {
       final stored =
           limitBudgetPeriod(await getBudgetInstance(budget.budgetPk));
-      final entries = await _entriesOf(stored.budgetPk);
-      if (BudgetPlans(entries).locksPercentModeOf(stored)) return false;
-      if (stored.isAbsoluteSpendingLimit == toAmounts) return true;
-      // Read before anything converts: references are in the current mode.
       final inputs = await _readPlanInputs();
-      final converted = <String, double>{};
-      for (final entry in entries) {
-        final amount = entry.amount;
-        final categoryPk = entry.categoryFk;
-        if (amount == null || categoryPk == null) continue;
-        final reference = inputs.percentBase(
-            stored, categoryPk, _conversionPeriodOf(stored, entry), allWallets);
-        converted[entry.planEntryPk] = toAmounts
-            ? amount * reference / 100
-            : reference == 0
-                ? 0
-                : amount * 100 / reference;
+      final entries = inputs.liveEntriesOf(stored.budgetPk);
+      if (BudgetPlans(entries).locksPercentModeOf(stored)) {
+        return PercentSwitchRefusal.lockedBudget;
       }
-      await toggleAbsolutePercentSpendingCategoryBudgetLimits(
-        allWallets,
-        stored.budgetPk,
-        budgetAmountToPrimaryCurrency(allWallets, stored),
-        !toAmounts,
-      );
+      if (stored.isAbsoluteSpendingLimit == toAmounts) return null;
+      final _UnitSwitch plan;
+      try {
+        plan = _UnitSwitch(stored, inputs,
+            budgetUsesPlan(stored) ? entries : const [], allWallets,
+            toAmounts: toAmounts);
+      } on _Refused catch (refused) {
+        return refused.reason;
+      }
       final now = DateTime.now();
-      for (final MapEntry(key: pk, value: amount) in converted.entries) {
-        await (update(planEntries)..where((e) => e.planEntryPk.equals(pk)))
+      await updateBatchCategoryLimitsOnly([
+        for (final MapEntry(key: limit, value: amount)
+            in plan.limitUpdates.entries)
+          limit.copyWith(amount: amount, dateTimeModified: Value(now)),
+      ]);
+      for (final MapEntry(key: entry, value: amount)
+          in plan.entryUpdates.entries) {
+        if (amount == entry.amount) continue;
+        await (update(planEntries)
+              ..where((e) => e.planEntryPk.equals(entry.planEntryPk)))
             .write(PlanEntriesCompanion(
                 amount: Value(amount), dateTimeModified: Value(now)));
+      }
+      for (final added in plan.addedEntries) {
+        await into(planEntries).insert(PlanEntriesCompanion.insert(
+          budgetFk: stored.budgetPk,
+          categoryFk: Value(added.categoryPk),
+          kind: added.kind,
+          date: added.date,
+          amount: Value(added.amount),
+          dateTimeModified: Value(now),
+        ));
       }
       // Not saveEditedBudget: it keeps the percent mode of a budget with plan.
       await createOrUpdateBudget(
           stored.copyWith(isAbsoluteSpendingLimit: toAmounts));
-      return true;
+      return null;
     });
   }
 
   /// Copies the plan of the budget [from] to the budget [to], as new entries
-  /// modified now, so that sync sends them.
+  /// modified now, so that sync sends them. Entries competing for one period
+  /// keep the order of their modification times, so the copy resolves as
+  /// the original. Only a recurring budget that is not shared has a plan to
+  /// copy.
   Future<void> copyPlanOfBudget(
       {required String from, required String to}) async {
-    final entries = await _entriesOf(from);
-    final now = DateTime.now();
+    final source = limitBudgetPeriod(await getBudgetInstance(from));
+    if (!budgetUsesPlan(source)) return;
+    final entries = await _liveEntries(from);
+    // Ponctuelles compete within a period, récurrentes on one date.
+    String competition(PlanEntry e) => [
+          e.categoryFk,
+          e.kind.name,
+          e.kind == PlanEntryKind.oneOff
+              ? calendarDay(_periodOfDay(source, e.date).start)
+              : calendarDay(e.date),
+        ].join('|');
+    final timesByCompetition = <String, Set<DateTime>>{};
+    for (final e in entries) {
+      (timesByCompetition[competition(e)] ??= {}).add(e.dateTimeModified);
+    }
+    // Each time's rank among the distinct times of its competition.
+    final ranks = {
+      for (final MapEntry(key: competition, value: times)
+          in timesByCompetition.entries)
+        competition: {
+          for (final (rank, time) in (times.toList()..sort()).indexed)
+            time: rank,
+        },
+    };
+    // Times are stored to the second.
+    final now = DateTime.fromMillisecondsSinceEpoch(
+        DateTime.now().millisecondsSinceEpoch ~/ 1000 * 1000);
     await batch((batch) {
       batch.insertAll(planEntries, [
         for (final entry in entries)
@@ -71,7 +123,8 @@ extension BudgetPlanActions on FinanceDatabase {
             kind: entry.kind,
             date: entry.date,
             amount: Value(entry.amount),
-            dateTimeModified: Value(now),
+            dateTimeModified: Value(now.add(Duration(
+                seconds: ranks[competition(entry)]![entry.dateTimeModified]!))),
           ),
       ]);
     });
@@ -91,21 +144,20 @@ extension BudgetPlanActions on FinanceDatabase {
           ..where((e) => e.categoryFk.isIn(deleted)))
         .get());
   }
-}
 
-// The period whose montant global converts [entry]: a ponctuelle's own, the
-// first period a récurrente applies to.
-DateTimeRange _conversionPeriodOf(Budget budget, PlanEntry entry) {
-  final day = calendarDay(entry.date);
-  // Noon: getBudgetDate counts midnight on a first day in the period before.
-  final period = _periodOf(budget, DateTime(day.year, day.month, day.day, 12));
-  if (entry.kind == PlanEntryKind.oneOff || calendarDay(period.start) == day) {
-    return period;
-  }
-  // A récurrente dated inside a period, after a change of cycle, starts
-  // with the next one.
-  final end = period.end;
-  return _periodOf(budget, DateTime(end.year, end.month, end.day + 1, 12));
+  // The plan entries of the budget [budgetPk], or of every budget, without
+  // those of a deleted category: sync can leave them behind, and they must
+  // not lock a budget's settings.
+  Future<List<PlanEntry>> _liveEntries([String? budgetPk]) =>
+      (select(planEntries)
+            ..where((e) =>
+                (budgetPk == null
+                    ? const Constant(true)
+                    : e.budgetFk.equals(budgetPk)) &
+                (e.categoryFk.isNull() |
+                    existsQuery(select(categories)
+                      ..where((c) => c.categoryPk.equalsExp(e.categoryFk))))))
+          .get();
 }
 
 extension PercentModeLock on BudgetPlans {
@@ -116,20 +168,239 @@ extension PercentModeLock on BudgetPlans {
 }
 
 extension on _PlanInputs {
-  // What an allocation of [categoryPk] in [period] is a percentage of, in
-  // the budget's currency and current mode: the montant global, or for a
-  // subcategory its parent's allocation, or without one the montant global,
-  // as Cashew's toggle does for a sub-limit without parent limit.
-  double percentBase(Budget budget, String categoryPk, DateTimeRange period,
-      AllWallets allWallets) {
-    final globalAmount =
-        BudgetPlans(_entriesByBudget[budget.budgetPk] ?? const [])
-            .globalAmount(budget, period);
-    final parentPk = _parentOf[categoryPk];
-    if (parentPk == null || parentPk == categoryPk) return globalAmount;
-    final parent = allocations(budget, period)[parentPk];
-    if (parent == null) return globalAmount;
-    return allocationToPrimaryCurrency(allWallets, parent) /
-        amountRatioToPrimaryCurrencyGivenPk(allWallets, budget.walletFk);
+  List<PlanEntry> liveEntriesOf(String budgetPk) => [
+        for (final e in _entriesByBudget[budgetPk] ?? const <PlanEntry>[])
+          if (e.categoryFk == null || _parentOf.containsKey(e.categoryFk)) e,
+      ];
+}
+
+class _Refused implements Exception {
+  _Refused(this.reason);
+  final PercentSwitchRefusal reason;
+}
+
+typedef _AddedEntry = ({
+  String categoryPk,
+  PlanEntryKind kind,
+  DateTime date,
+  double? amount,
+});
+
+// A run of periods with the same resolution: no entry starts or ends inside.
+typedef _Segment = ({
+  DateTime? start, // null for the periods before every entry
+  DateTimeRange period, // one of its periods
+  bool singlePeriod, // a period holding a ponctuelle
+});
+
+// The writes that switch a budget's unit while keeping every period's
+// prévu, worked out from the plan as it is before the switch. Throws
+// [_Refused] when a value can't be expressed in the other unit.
+//
+// Entries split time into finitely many segments, each resolving the same
+// way. Every allocation is converted segment by segment, with the montant
+// global or the parent's allocation of the segment, then laid out again:
+// the base limit holds the value before any entry, the category's own
+// entries are converted in place, and an entry is added wherever the
+// converted value changes with no entry of the category to carry it.
+class _UnitSwitch {
+  _UnitSwitch(
+      this.budget, this.inputs, List<PlanEntry> entries, this.allWallets,
+      {required this.toAmounts})
+      : _entries = entries {
+    _segments = _segmentsOf(entries);
+    for (final s in _segments) {
+      _allocations.add(inputs.allocations(budget, s.period));
+      _globalAmounts.add(BudgetPlans(entries).globalAmount(budget, s.period));
+    }
+    final categoryPks = {
+      for (final l in inputs._limitsByBudget[budget.budgetPk] ?? const [])
+        if (inputs._parentOf.containsKey(l.categoryFk)) l.categoryFk,
+      ...entries.map((e) => e.categoryFk).whereType<String>(),
+    };
+    for (final pk in categoryPks) {
+      _layOut(pk);
+    }
   }
+
+  final Budget budget;
+  final _PlanInputs inputs;
+  final AllWallets allWallets;
+  final bool toAmounts;
+  final List<PlanEntry> _entries;
+
+  final Map<CategoryBudgetLimit, double> limitUpdates = {};
+  final Map<PlanEntry, double?> entryUpdates = {};
+  final List<_AddedEntry> addedEntries = [];
+
+  late final List<_Segment> _segments;
+  final List<Map<String, PeriodAllocation>> _allocations = [];
+  final List<double> _globalAmounts = [];
+
+  DateTimeRange _periodAt(DateTime day) => _periodOfDay(budget, day);
+
+  List<_Segment> _segmentsOf(List<PlanEntry> entries) {
+    final starts = <DateTime>{};
+    final oneOffStarts = <DateTime>{};
+    for (final e in entries) {
+      final period = _firstPeriodOf(budget, e);
+      starts.add(calendarDay(period.start));
+      if (e.kind == PlanEntryKind.oneOff) {
+        oneOffStarts.add(calendarDay(period.start));
+        final end = period.end;
+        starts.add(calendarDay(
+            _periodAt(DateTime(end.year, end.month, end.day + 1)).start));
+      }
+    }
+    final sorted = starts.toList()..sort();
+    final DateTimeRange before;
+    if (sorted.isEmpty) {
+      before = _periodAt(DateTime.now());
+    } else {
+      final first = sorted.first;
+      before = _periodAt(DateTime(first.year, first.month, first.day - 1));
+    }
+    return [
+      (start: null, period: before, singlePeriod: false),
+      for (final start in sorted)
+        (
+          start: start,
+          period: _periodAt(start),
+          singlePeriod: oneOffStarts.contains(start),
+        ),
+    ];
+  }
+
+  void _layOut(String categoryPk) {
+    final oneOffs = <DateTime, List<PlanEntry>>{};
+    final recurring = <DateTime, List<PlanEntry>>{};
+    for (final e in _entries.where((e) => e.categoryFk == categoryPk)) {
+      final start = calendarDay(_firstPeriodOf(budget, e).start);
+      (e.kind == PlanEntryKind.oneOff ? oneOffs : recurring)
+          .putIfAbsent(start, () => [])
+          .add(e);
+    }
+    final limit = (inputs._limitsByBudget[budget.budgetPk] ?? const [])
+        .where((l) => l.categoryFk == categoryPk)
+        .firstOrNull;
+
+    // The value carried from one segment to the next by the base limit or
+    // the latest récurrente.
+    double? carried;
+    if (limit != null) {
+      carried = _converted(categoryPk, 0);
+      limitUpdates[limit] = _inLimitCurrency(carried!, limit);
+    }
+    List<PlanEntry>? pending; // récurrentes waiting for their first value
+    for (var i = 1; i < _segments.length; i++) {
+      final start = _segments[i].start!;
+      if (recurring[start] case final starting?) pending = starting;
+      if (oneOffs[start] case final own?) {
+        final value = _converted(categoryPk, i);
+        for (final e in own) {
+          entryUpdates[e] = value;
+        }
+        continue;
+      }
+      final value = _converted(categoryPk, i);
+      if (pending != null) {
+        for (final e in pending) {
+          entryUpdates[e] = value;
+        }
+        pending = null;
+        carried = value;
+        continue;
+      }
+      if (value == carried) continue;
+      final next = i + 1 < _segments.length ? _segments[i + 1].start : null;
+      final transient = _segments[i].singlePeriod &&
+          next != null &&
+          !recurring.containsKey(next) &&
+          !oneOffs.containsKey(next) &&
+          _converted(categoryPk, i + 1) == carried;
+      addedEntries.add((
+        categoryPk: categoryPk,
+        kind: transient ? PlanEntryKind.oneOff : PlanEntryKind.recurring,
+        date: start,
+        amount: value,
+      ));
+      if (!transient) carried = value;
+    }
+  }
+
+  // The allocation of [categoryPk] in segment [i], in the other unit.
+  double? _converted(String categoryPk, int i) {
+    final period = _segments[i].period;
+    final raw = resolvePlannedValue(
+      entries: _entries.where((e) => e.categoryFk == categoryPk).map(_facts),
+      period: _range(period),
+      base: (inputs._limitsByBudget[budget.budgetPk] ?? const [])
+          .where((l) => l.categoryFk == categoryPk)
+          .firstOrNull
+          ?.amount,
+    ).amount;
+    if (raw == null) return null;
+    final allocation = _allocations[i][categoryPk];
+    // Planned, yet no allocation: a subcategory without parent allocation.
+    if (allocation == null) {
+      throw _Refused(PercentSwitchRefusal.noParentAllocation);
+    }
+    final amount = _inBudgetCurrency(allocation);
+    if (toAmounts) return _toCents(amount);
+    final reference = _referenceOf(categoryPk, i);
+    if (reference == 0) {
+      if (amount == 0) return 0;
+      throw _Refused(PercentSwitchRefusal.zeroReference);
+    }
+    return _cleanPercent(amount * 100 / reference);
+  }
+
+  // What an allocation of [categoryPk] in segment [i] is a percentage of.
+  double _referenceOf(String categoryPk, int i) {
+    final parentPk = inputs._parentOf[categoryPk];
+    if (parentPk == null || parentPk == categoryPk) return _globalAmounts[i];
+    final parent = _allocations[i][parentPk];
+    if (parent != null) return _inBudgetCurrency(parent);
+    // A shared budget keeps Cashew's percentage of the montant global.
+    if (budget.sharedKey != null) return _globalAmounts[i];
+    throw _Refused(PercentSwitchRefusal.noParentAllocation);
+  }
+
+  double _inBudgetCurrency(PeriodAllocation allocation) =>
+      allocation.walletFk == budget.walletFk
+          ? allocation.amount
+          : allocationToPrimaryCurrency(allWallets, allocation) /
+              amountRatioToPrimaryCurrencyGivenPk(allWallets, budget.walletFk);
+
+  // Cashew's limits keep their own currency.
+  double _inLimitCurrency(double value, CategoryBudgetLimit limit) =>
+      !toAmounts || limit.walletFk == budget.walletFk
+          ? value
+          : _toCents(value *
+              amountRatioToPrimaryCurrencyGivenPk(allWallets, budget.walletFk) /
+              amountRatioToPrimaryCurrencyGivenPk(allWallets, limit.walletFk));
+}
+
+double _toCents(double amount) => (amount * 100).roundToDouble() / 100;
+
+// Drops floating-point noise (20.000000000000004) while keeping enough
+// digits for a round trip to the cent.
+double _cleanPercent(double percent) =>
+    double.parse(percent.toStringAsPrecision(15));
+
+// The period of [budget] containing [day].
+DateTimeRange _periodOfDay(Budget budget, DateTime day) =>
+    // Noon: getBudgetDate counts midnight on a first day in the period before.
+    _periodOf(budget, DateTime(day.year, day.month, day.day, 12));
+
+// The first period [entry] applies to: a ponctuelle's own; for a récurrente
+// dated inside a period, after a change of cycle, the next one.
+DateTimeRange _firstPeriodOf(Budget budget, PlanEntry entry) {
+  final day = calendarDay(entry.date);
+  final period = _periodOfDay(budget, day);
+  if (entry.kind == PlanEntryKind.oneOff || calendarDay(period.start) == day) {
+    return period;
+  }
+  final end = period.end;
+  return _periodOfDay(budget, DateTime(end.year, end.month, end.day + 1));
 }

@@ -1,3 +1,4 @@
+import 'package:budget/database/budgetPlanStore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -15,8 +16,25 @@ String planLockMessage(BuildContext context, PlanLockedSetting setting) {
   };
 }
 
+/// Why switching between percent and amount was refused, in the user's
+/// language.
+String percentSwitchRefusalMessage(
+    BuildContext context, PercentSwitchRefusal refusal) {
+  final strings = _strings[context.locale.languageCode] ?? _strings["en"]!;
+  return switch (refusal) {
+    PercentSwitchRefusal.lockedBudget => strings.percentMode,
+    PercentSwitchRefusal.zeroReference => strings.zeroReference,
+    PercentSwitchRefusal.noParentAllocation => strings.noParentAllocation,
+  };
+}
+
 // Kept here rather than in Cashew's generated translation files.
-typedef _LockStrings = ({String percentMode, String currency});
+typedef _LockStrings = ({
+  String percentMode,
+  String currency,
+  String zeroReference,
+  String noParentAllocation,
+});
 const Map<String, _LockStrings> _strings = {
   "en": (
     percentMode: "This budget has amounts planned per period, which a "
@@ -24,6 +42,10 @@ const Map<String, _LockStrings> _strings = {
         "switch between percent and amount.",
     currency: "This budget has amounts planned per period: changing its "
         "currency would not convert them.",
+    zeroReference: "Can't switch: in some period, an allocation that isn't "
+        "zero is over a global amount or a parent allocation of 0.",
+    noParentAllocation: "Can't switch: in some period, a subcategory is "
+        "planned while its parent category has no allocation.",
   ),
   "fr": (
     percentMode: "Ce budget a des montants prévus par période, qu'un budget "
@@ -31,5 +53,10 @@ const Map<String, _LockStrings> _strings = {
         "récurrent pour passer du pourcentage au montant.",
     currency: "Ce budget a des montants prévus par période : changer sa "
         "devise ne les convertirait pas.",
+    zeroReference: "Bascule impossible : dans une période, une allocation non "
+        "nulle porte sur un montant global ou une allocation parente de 0.",
+    noParentAllocation: "Bascule impossible : dans une période, une "
+        "sous-catégorie a une allocation alors que sa catégorie parente n'en "
+        "a pas.",
   ),
 };
