@@ -104,13 +104,16 @@ class PeriodAllocation {
 /// are in the budget's currency ([budgetWalletFk]), base limits in their own.
 /// In percent mode, a percentage applies to [globalAmount], the montant
 /// global of the period, or for a subcategory to its parent's allocation;
-/// a subcategory whose parent has no allocation for the period has none.
+/// a subcategory whose parent has no allocation for the period has none, or
+/// with [subcategoryWithoutParentOfGlobal], as in Cashew, is of
+/// [globalAmount].
 Map<String, PeriodAllocation> resolveAllocations({
   required Map<String, CategoryPlanFacts> categories,
   required BudgetPeriodRange period,
   required double globalAmount,
   required String budgetWalletFk,
   required bool inPercent,
+  bool subcategoryWithoutParentOfGlobal = false,
 }) {
   final result = <String, PeriodAllocation>{};
   PeriodAllocation? resolve(String categoryPk) {
@@ -128,8 +131,11 @@ Map<String, PeriodAllocation> resolveAllocations({
       if (parentPk != null && parentPk != categoryPk) {
         // Owner's rule, unlike Cashew: no parent allocation, none here.
         final parent = resolve(parentPk);
-        if (parent == null) return null;
-        reference = parent.amount;
+        if (parent != null) {
+          reference = parent.amount;
+        } else if (!subcategoryWithoutParentOfGlobal) {
+          return null;
+        }
       }
       allocation = PeriodAllocation(
         categoryPk: categoryPk,

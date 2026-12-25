@@ -40,23 +40,26 @@ extension BudgetPlanStore on FinanceDatabase {
   /// amount whatever [edited] carries, and [change] goes to its plan, in the
   /// period of the edited cycle the user is viewing: the current one ([now])
   /// if [GlobalAmountChange.viewedPeriod] contains it, else the one holding
-  /// the middle of the viewed period. While its plan has entries, it also
-  /// keeps its currency and percent mode (see [BudgetPlans.locksSettingsOf]).
-  /// Other budgets, and a budget becoming recurring, are saved as they are.
+  /// the middle of the viewed period. Other budgets, and a budget becoming
+  /// recurring, are saved as they are. Whatever its type, a budget whose plan
+  /// has entries keeps its currency and percent mode (see
+  /// [BudgetPlans.locksSettingsOf]).
   Future<int> saveEditedBudget(Budget edited,
       {GlobalAmountChange? change, DateTime? now}) async {
-    if (!budgetUsesPlan(edited)) return createOrUpdateBudget(edited);
     return transaction(() async {
       final stored = await getBudgetInstance(edited.budgetPk);
-      // A budget becoming recurring takes its amount as base, as on creation.
-      if (!budgetUsesPlan(stored)) return createOrUpdateBudget(edited);
-      var budget = edited.copyWith(amount: stored.amount);
+      var budget = edited;
       if (BudgetPlans(await _entriesOf(stored.budgetPk))
           .locksSettingsOf(stored)) {
         budget = budget.copyWith(
             walletFk: stored.walletFk,
             isAbsoluteSpendingLimit: stored.isAbsoluteSpendingLimit);
       }
+      // A budget becoming recurring takes its amount as base, as on creation.
+      if (!budgetUsesPlan(budget) || !budgetUsesPlan(stored)) {
+        return createOrUpdateBudget(budget);
+      }
+      budget = budget.copyWith(amount: stored.amount);
       final result = await createOrUpdateBudget(budget);
       if (change != null) {
         final period = _periodOf(
@@ -349,11 +352,11 @@ class BudgetPlans {
 
   final Map<String, List<PlanEntry>> _entriesByBudget = {};
 
-  /// Whether the plan of [budget] has entries. Its percent mode and its
-  /// currency are then locked: changing them would not convert the entries.
+  /// Whether the plan of [budget] has entries, whatever the budget's type.
+  /// Its percent mode and its currency are then locked: changing them would
+  /// not convert the entries.
   bool locksSettingsOf(Budget budget) =>
-      budgetUsesPlan(budget) &&
-      (_entriesByBudget[budget.budgetPk]?.isNotEmpty ?? false);
+      _entriesByBudget[budget.budgetPk]?.isNotEmpty ?? false;
 
   /// The montant global of [budget] for [period], in the budget's currency.
   double globalAmount(Budget budget, DateTimeRange period) =>
@@ -471,6 +474,8 @@ class _PlanInputs {
       globalAmount: BudgetPlans(entries).globalAmount(budget, period),
       budgetWalletFk: budget.walletFk,
       inPercent: !budget.isAbsoluteSpendingLimit,
+      // A shared budget keeps Cashew's behaviour (spec, Out of Scope).
+      subcategoryWithoutParentOfGlobal: budget.sharedKey != null,
     );
   }
 }
