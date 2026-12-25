@@ -138,9 +138,8 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
   bool increaseBudgetWarningShown = false;
 
   // Editing a budget changes the montant global of one period through the
-  // plan; shared budgets keep Cashew's single amount.
-  bool get editsPlan =>
-      widget.budget != null && widget.budget!.sharedKey == null;
+  // plan, except for custom and shared budgets (see budgetUsesPlan).
+  bool get editsPlan => widget.budget != null && budgetUsesPlan(widget.budget!);
   late final DateTimeRange? editedPeriod = widget.budget == null
       ? null
       : widget.period ?? getBudgetDate(widget.budget!, DateTime.now());
@@ -250,32 +249,23 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
   Future addBudget() async {
     Budget createdBudget = await createBudget();
     PlanChangeScope? amountScope;
-    if (editsPlan) {
-      if (selectedAmount != initialGlobalAmount) {
-        amountScope = selectedAmountScope ??
-            await askPlanChangeScope(context, editedPeriod!);
-        if (amountScope == null) return;
-      }
-      // The base amount stays; the change goes to the plan.
-      createdBudget = createdBudget.copyWith(
-          amount: (await database.getBudgetInstance(createdBudget.budgetPk))
-              .amount);
+    if (editsPlan && selectedAmount != initialGlobalAmount) {
+      amountScope = selectedAmountScope ??
+          await askPlanChangeScope(context, editedPeriod!);
+      if (amountScope == null) return;
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
     print("Added budget");
-    int result = await database.createOrUpdateBudget(
-        insert: widget.budget == null, createdBudget);
-    if (amountScope != null) {
-      // The edited period, recomputed in case the cycle changed too. Noon,
-      // as getBudgetDate counts midnight on a first day in the period before.
-      final start = editedPeriod!.start;
-      await database.setGlobalAmount(
-          createdBudget,
-          getBudgetDate(
-              createdBudget, DateTime(start.year, start.month, start.day, 12)),
-          selectedAmount!,
-          amountScope);
-    }
+    int result = widget.budget == null
+        ? await database.createOrUpdateBudget(insert: true, createdBudget)
+        : await database.saveEditedBudget(createdBudget,
+            change: amountScope == null
+                ? null
+                : (
+                    viewedPeriod: editedPeriod!,
+                    amount: selectedAmount!,
+                    scope: amountScope,
+                  ));
     if (selectedShared == true &&
         widget.budget == null &&
         appStateSettings["sharedBudgets"] == true) {

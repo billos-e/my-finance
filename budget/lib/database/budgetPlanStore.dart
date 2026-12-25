@@ -8,6 +8,19 @@ import 'package:budget/struct/budgetPlan.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 
+/// A change of the montant global made while viewing [viewedPeriod].
+typedef GlobalAmountChange = ({
+  DateTimeRange viewedPeriod,
+  double amount,
+  PlanChangeScope scope,
+});
+
+/// Whether [budget]'s montant global is planned per period. A custom budget
+/// is a single dated range and a shared budget keeps Cashew's single amount:
+/// their `amount` is edited directly.
+bool budgetUsesPlan(Budget budget) =>
+    budget.reoccurrence != BudgetReoccurence.custom && budget.sharedKey == null;
+
 extension BudgetPlanStore on FinanceDatabase {
   /// The montant global of [budget] for [period].
   Future<double> getGlobalAmount(Budget budget, DateTimeRange period) async =>
@@ -18,6 +31,30 @@ extension BudgetPlanStore on FinanceDatabase {
   /// the provider in widgets/watchBudgetPlans.dart.
   Stream<BudgetPlans> watchBudgetPlans() =>
       select(planEntries).watch().map(BudgetPlans.new);
+
+  /// Saves an edited budget. A budget using the plan keeps its stored base
+  /// amount whatever [edited] carries, and [change] goes to its plan, in the
+  /// period of the edited cycle the user is viewing: the current one ([now])
+  /// if [GlobalAmountChange.viewedPeriod] contains it, else the one holding
+  /// the middle of the viewed period. Other budgets, and a budget becoming
+  /// recurring, are saved as they are.
+  Future<int> saveEditedBudget(Budget edited,
+      {GlobalAmountChange? change, DateTime? now}) async {
+    if (!budgetUsesPlan(edited)) return createOrUpdateBudget(edited);
+    return transaction(() async {
+      final stored = await getBudgetInstance(edited.budgetPk);
+      // A budget becoming recurring takes its amount as base, as on creation.
+      if (!budgetUsesPlan(stored)) return createOrUpdateBudget(edited);
+      final budget = edited.copyWith(amount: stored.amount);
+      final result = await createOrUpdateBudget(budget);
+      if (change != null) {
+        final period = _periodOf(
+            limitBudgetPeriod(budget), _viewedDate(change.viewedPeriod, now));
+        await setGlobalAmount(budget, period, change.amount, change.scope);
+      }
+      return result;
+    });
+  }
 
   /// Sets the montant global of [budget] to [amount] for [period] only, or
   /// from [period] on (see [PlanChangeScope]).
@@ -102,14 +139,16 @@ class BudgetPlans {
 
   /// The montant global of [budget] for [period], in the budget's currency.
   double globalAmount(Budget budget, DateTimeRange period) =>
-      resolvePlannedAmount(
-        entries: (_entriesByBudget[budget.budgetPk] ?? [])
-            .where((e) => e.categoryFk == null)
-            .map(_facts),
-        period: _range(period),
-        base: budget.amount,
-      ) ??
-      0;
+      !budgetUsesPlan(budget)
+          ? budget.amount
+          : resolvePlannedAmount(
+                entries: (_entriesByBudget[budget.budgetPk] ?? [])
+                    .where((e) => e.categoryFk == null)
+                    .map(_facts),
+                period: _range(period),
+                base: budget.amount,
+              ) ??
+              0;
 }
 
 PlanEntryFacts _facts(PlanEntry e) => (
@@ -121,3 +160,24 @@ PlanEntryFacts _facts(PlanEntry e) => (
 
 BudgetPeriodRange _range(DateTimeRange period) =>
     (start: period.start, end: period.end);
+
+DateTime _viewedDate(DateTimeRange viewed, DateTime? now) {
+  final today = now ?? DateTime.now();
+  if (isInPeriod(_range(viewed), today)) return today;
+  final middle = viewed.start.add(viewed.end.difference(viewed.start) ~/ 2);
+  // Noon: getBudgetDate counts midnight on a first day in the period before.
+  return DateTime(middle.year, middle.month, middle.day, 12);
+}
+
+DateTimeRange _periodOf(Budget budget, DateTime date) {
+  final period = budgetPeriodContaining(
+    cycle: budget.reoccurrence == null
+        ? null
+        : BudgetCycle.values.byName(budget.reoccurrence!.name),
+    periodLength: budget.periodLength,
+    startDate: budget.startDate,
+    endDate: budget.endDate,
+    date: date,
+  );
+  return DateTimeRange(start: period.start, end: period.end);
+}

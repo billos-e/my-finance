@@ -1,7 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryLimits.dart';
@@ -11,6 +10,7 @@ import 'package:budget/widgets/settingsContainers.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
 
 class EditBudgetLimitsPage extends StatefulWidget {
@@ -80,7 +80,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
                     budgetAmount,
                     !result,
                   );
-                  await database.createOrUpdateBudget(
+                  await database.saveEditedBudget(
                       widget.budget.copyWith(isAbsoluteSpendingLimit: result));
                   setState(() {
                     selectedIsAbsoluteSpendingLimit = result;

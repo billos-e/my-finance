@@ -24,6 +24,7 @@ void main() {
     BudgetReoccurence reoccurrence = BudgetReoccurence.monthly,
     int periodLength = 1,
     DateTime? startDate,
+    DateTime? endDate,
   }) async {
     final start = startDate ?? DateTime(2026, 1, 1);
     await db.into(db.budgets).insert(BudgetsCompanion.insert(
@@ -31,7 +32,7 @@ void main() {
           name: 'Courses',
           amount: amount,
           startDate: start,
-          endDate: start,
+          endDate: endDate ?? start,
           periodLength: periodLength,
           reoccurrence: Value(reoccurrence),
           order: 0,
@@ -131,8 +132,9 @@ void main() {
     expect(await db.getGlobalAmount(budget, month(2026, 6)), 115000);
   });
 
-  test('a change from a period on replaces that period\'s own one-off change',
-      () async {
+  test(
+      'a change from a period on replaces that period\'s one-off change; '
+      'later one-off changes stay', () async {
     final budget = await createBudget(amount: 100000);
 
     await db.setGlobalAmount(
@@ -309,5 +311,163 @@ void main() {
     final updated = await plans.first;
     expect(updated.globalAmount(budget, month(2026, 3)), 150000);
     expect(updated.globalAmount(budget, month(2026, 4)), 100000);
+  });
+
+  test('several one-off changes in one period: the latest modified wins',
+      () async {
+    final fortnightly = await createBudget(
+      reoccurrence: BudgetReoccurence.weekly,
+      periodLength: 2,
+      startDate: DateTime(2026, 1, 5),
+    );
+    await db.setGlobalAmount(
+        fortnightly,
+        range(DateTime(2026, 1, 19), DateTime(2026, 2, 1)),
+        60000,
+        PlanChangeScope.thisPeriodOnly);
+    // Modification times are stored to the second.
+    await Future.delayed(const Duration(milliseconds: 1100));
+    await db.setGlobalAmount(
+        fortnightly,
+        range(DateTime(2026, 1, 5), DateTime(2026, 1, 18)),
+        40000,
+        PlanChangeScope.thisPeriodOnly);
+
+    // Switched to months, both changes fall in January.
+    final monthly = fortnightly.copyWith(
+      reoccurrence: const Value(BudgetReoccurence.monthly),
+      periodLength: 1,
+      startDate: DateTime(2026, 1, 1),
+    );
+    await db.update(db.budgets).replace(monthly);
+
+    expect(await db.getGlobalAmount(monthly, month(2026, 1)), 40000);
+  });
+
+  group('saving an edited budget', () {
+    test('never changes the base amount of a recurring budget', () async {
+      final budget = await createBudget(amount: 100000);
+      await db.setGlobalAmount(
+          budget, month(2026, 3), 120000, PlanChangeScope.fromThisPeriodOn);
+
+      // The edit form, opened in April, carries April's montant global; the
+      // spending goals page saves it when the limit type is switched.
+      await db.saveEditedBudget(
+          budget.copyWith(amount: 120000, isAbsoluteSpendingLimit: true));
+
+      final saved = await db.getBudgetInstance('courses');
+      expect(saved.isAbsoluteSpendingLimit, true);
+      expect(await db.getGlobalAmount(saved, month(2026, 1)), 100000);
+      expect(await db.getGlobalAmount(saved, month(2026, 2)), 100000);
+      expect(await db.getGlobalAmount(saved, month(2026, 4)), 120000);
+    });
+
+    test('puts an amount change in the viewed period of the new cycle',
+        () async {
+      final budget = await createBudget(amount: 100000);
+      final today = DateTime(2026, 12, 24, 10);
+
+      // Viewing December, the user moves the start to the 15th and sets
+      // 150 000 for this period only.
+      await db.saveEditedBudget(
+        budget.copyWith(startDate: DateTime(2026, 1, 15)),
+        change: (
+          viewedPeriod: month(2026, 12),
+          amount: 150000,
+          scope: PlanChangeScope.thisPeriodOnly,
+        ),
+        now: today,
+      );
+
+      final saved = await db.getBudgetInstance('courses');
+      expect(
+          await db.getGlobalAmount(
+              saved, range(DateTime(2026, 11, 15), DateTime(2026, 12, 14))),
+          100000);
+      expect(
+          await db.getGlobalAmount(
+              saved, range(DateTime(2026, 12, 15), DateTime(2027, 1, 14))),
+          150000);
+    });
+
+    test('puts a past period\'s change in the matching period of the new cycle',
+        () async {
+      final budget = await createBudget(amount: 100000);
+
+      await db.saveEditedBudget(
+        budget.copyWith(startDate: DateTime(2026, 1, 15)),
+        change: (
+          viewedPeriod: month(2026, 6),
+          amount: 150000,
+          scope: PlanChangeScope.thisPeriodOnly,
+        ),
+        now: DateTime(2026, 12, 24, 10),
+      );
+
+      final saved = await db.getBudgetInstance('courses');
+      // Mid-June falls in 15 June – 14 July.
+      expect(
+          await db.getGlobalAmount(
+              saved, range(DateTime(2026, 6, 15), DateTime(2026, 7, 14))),
+          150000);
+      expect(
+          await db.getGlobalAmount(
+              saved, range(DateTime(2026, 5, 15), DateTime(2026, 6, 14))),
+          100000);
+    });
+
+    test('a custom budget keeps its amount when its dates move', () async {
+      final budget = await createBudget(
+        amount: 50000,
+        reoccurrence: BudgetReoccurence.custom,
+        startDate: DateTime(2026, 1, 1),
+        endDate: DateTime(2026, 1, 31),
+      );
+
+      await db.saveEditedBudget(budget.copyWith(
+          startDate: DateTime(2026, 2, 1), endDate: DateTime(2026, 2, 28)));
+
+      final saved = await db.getBudgetInstance('courses');
+      expect(
+          await db.getGlobalAmount(
+              saved, range(DateTime(2026, 2, 1), DateTime(2026, 2, 28))),
+          50000);
+    });
+
+    test('a custom budget takes a new amount as its base', () async {
+      final budget = await createBudget(
+        amount: 50000,
+        reoccurrence: BudgetReoccurence.custom,
+        startDate: DateTime(2026, 1, 1),
+        endDate: DateTime(2026, 1, 31),
+      );
+
+      await db.saveEditedBudget(budget.copyWith(
+          amount: 65000,
+          startDate: DateTime(2026, 2, 1),
+          endDate: DateTime(2026, 2, 28)));
+
+      final saved = await db.getBudgetInstance('courses');
+      expect(saved.amount, 65000);
+      expect(
+          await db.getGlobalAmount(
+              saved, range(DateTime(2026, 2, 1), DateTime(2026, 2, 28))),
+          65000);
+    });
+
+    test('a custom budget becoming monthly takes its amount as base', () async {
+      final budget = await createBudget(
+        amount: 50000,
+        reoccurrence: BudgetReoccurence.custom,
+        startDate: DateTime(2026, 1, 1),
+        endDate: DateTime(2026, 1, 31),
+      );
+
+      await db.saveEditedBudget(budget.copyWith(
+          amount: 80000, reoccurrence: const Value(BudgetReoccurence.monthly)));
+
+      final saved = await db.getBudgetInstance('courses');
+      expect(await db.getGlobalAmount(saved, month(2026, 5)), 80000);
+    });
   });
 }
