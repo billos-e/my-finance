@@ -20,13 +20,16 @@ import 'dart:convert';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
+import 'planEntriesTable.dart';
+import 'budgetPlanStore.dart';
+import 'package:budget/struct/budgetPlan.dart' show PlanEntryKind;
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:budget/pages/activityPage.dart';
 
 import 'package:flutter/material.dart' show RangeValues;
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 46;
+int schemaVersionGlobal = 47;
 
 // To update and migrate the database, check the README
 
@@ -688,6 +691,7 @@ class CategoryWithTotal {
   ScannerTemplates,
   DeleteLogs,
   Objectives,
+  PlanEntries,
 ])
 class FinanceDatabase extends _$FinanceDatabase {
   // FinanceDatabase() : super(_openConnection());
@@ -1162,6 +1166,14 @@ class FinanceDatabase extends _$FinanceDatabase {
                 print(
                     "Migration Error: Error creating column objectives.type " +
                         e.toString());
+              }
+            },
+            from46To47: (m, schema) async {
+              try {
+                await m.createTable(schema.planEntries);
+              } catch (e) {
+                print("Migration Error: Error creating table planEntries " +
+                    e.toString());
               }
             },
           ),
@@ -4855,6 +4867,7 @@ class FinanceDatabase extends _$FinanceDatabase {
 
     await shiftBudgets(-1, budget.order);
     await deleteCategoryBudgetLimitsInBudget(budget.budgetPk);
+    await deletePlanOfBudget(budget.budgetPk);
     await createDeleteLog(DeleteLogType.Budget, budget.budgetPk);
     return (delete(budgets)..where((b) => b.budgetPk.equals(budget.budgetPk)))
         .go();

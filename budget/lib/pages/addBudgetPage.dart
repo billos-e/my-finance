@@ -46,11 +46,16 @@ import 'package:budget/widgets/listItem.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/sliverStickyLabelDivider.dart';
 import 'package:budget/widgets/tappableTextEntry.dart';
+import 'package:budget/database/budgetPlanStore.dart';
+import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/widgets/planChangeScopePopup.dart';
+import 'package:budget/widgets/watchBudgetPlans.dart';
 
 class AddBudgetPage extends StatefulWidget {
   AddBudgetPage({
     Key? key,
     this.budget,
+    this.period,
     this.isAddedOnlyBudget = false,
     required this.routesToPopAfterDelete,
   }) : super(key: key);
@@ -58,6 +63,9 @@ class AddBudgetPage extends StatefulWidget {
 
   //When a budget is passed in, we are editing that budget
   final Budget? budget;
+
+  // The period whose montant global is edited; the current one by default.
+  final DateTimeRange? period;
 
   final RoutesToPopAfterDelete routesToPopAfterDelete;
 
@@ -128,6 +136,15 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
   List<String>? selectedMemberTransactionFilters;
   FocusNode _titleFocusNode = FocusNode();
   bool increaseBudgetWarningShown = false;
+
+  // Editing a budget changes the montant global of one period through the
+  // plan, except for custom and shared budgets (see budgetUsesPlan).
+  bool get editsPlan => widget.budget != null && budgetUsesPlan(widget.budget!);
+  late final DateTimeRange? editedPeriod = widget.budget == null
+      ? null
+      : widget.period ?? getBudgetDate(widget.budget!, DateTime.now());
+  double? initialGlobalAmount;
+  PlanChangeScope? selectedAmountScope;
   List<String>? selectedWalletFks = null;
   String selectedWalletPk = appStateSettings["selectedWalletPk"];
 
@@ -230,11 +247,25 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
   }
 
   Future addBudget() async {
-    loadingIndeterminateKey.currentState?.setVisibility(true);
     Budget createdBudget = await createBudget();
+    PlanChangeScope? amountScope;
+    if (editsPlan && selectedAmount != initialGlobalAmount) {
+      amountScope = selectedAmountScope ??
+          await askPlanChangeScope(context, editedPeriod!);
+      if (amountScope == null) return;
+    }
+    loadingIndeterminateKey.currentState?.setVisibility(true);
     print("Added budget");
-    int result = await database.createOrUpdateBudget(
-        insert: widget.budget == null, createdBudget);
+    int result = widget.budget == null
+        ? await database.createOrUpdateBudget(insert: true, createdBudget)
+        : await database.saveEditedBudget(createdBudget,
+            change: amountScope == null
+                ? null
+                : (
+                    viewedPeriod: editedPeriod!,
+                    amount: selectedAmount!,
+                    scope: amountScope,
+                  ));
     if (selectedShared == true &&
         widget.budget == null &&
         appStateSettings["sharedBudgets"] == true) {
@@ -403,7 +434,11 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
       selectedIncome = widget.budget!.income;
       selectedTitle = widget.budget!.name;
       selectedPin = widget.budget!.pinned;
-      selectedAmount = widget.budget!.amount;
+      initialGlobalAmount = editsPlan
+          ? Provider.of<BudgetPlans>(context, listen: false)
+              .globalAmount(widget.budget!, editedPeriod!)
+          : widget.budget!.amount;
+      selectedAmount = initialGlobalAmount;
       selectedAddedTransactionsOnly = widget.budget!.addedTransactionsOnly;
       selectedPeriodLength = widget.budget!.periodLength;
       selectedRecurrence = widget.budget!.reoccurrence == null
@@ -423,7 +458,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
       selectedMemberTransactionFilters =
           widget.budget!.memberTransactionFilters ?? null;
 
-      var amountString = widget.budget!.amount.toStringAsFixed(2);
+      var amountString = initialGlobalAmount!.toStringAsFixed(2);
       if (amountString.substring(amountString.length - 2) == "00") {
         selectedAmountCalculation =
             amountString.substring(0, amountString.length - 3);
@@ -506,6 +541,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     discardChangesPopup(
       context,
       previousObject: widget.budget!.copyWith(
+        amount: initialGlobalAmount,
         sharedKey: Value(currentInstance!.sharedKey),
         sharedOwnerMember: Value(currentInstance.sharedOwnerMember),
         sharedDateUpdated: Value(currentInstance.sharedDateUpdated),
@@ -578,8 +614,8 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
   Widget build(BuildContext context) {
     double? budgetAmount = widget.budget == null
         ? null
-        : budgetAmountToPrimaryCurrency(
-            Provider.of<AllWallets>(context, listen: true), widget.budget!);
+        : periodGlobalAmountToPrimaryCurrency(
+            context, widget.budget!, editedPeriod!);
 
     return WillPopScope(
       onWillPop: () async {
@@ -768,7 +804,13 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                   });
                 },
                 initialSelectedEndDate: selectedEndDate,
-                afterAmountEnteredDismissed: (amountEntered) {
+                afterAmountEnteredDismissed: (amountEntered) async {
+                  if (editsPlan &&
+                      amountEntered != null &&
+                      amountEntered != initialGlobalAmount) {
+                    selectedAmountScope =
+                        await askPlanChangeScope(context, editedPeriod!);
+                  }
                   if (widget.budget != null &&
                       amountEntered != null &&
                       budgetAmount != null) {

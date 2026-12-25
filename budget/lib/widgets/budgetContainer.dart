@@ -26,6 +26,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:async/async.dart' show StreamZip;
 import 'package:budget/struct/randomConstants.dart';
+import 'package:budget/widgets/watchBudgetPlans.dart';
 
 class BudgetContainer extends StatelessWidget {
   BudgetContainer({
@@ -47,11 +48,11 @@ class BudgetContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), budget);
     DateTime dateForRangeLocal =
         dateForRange == null ? DateTime.now() : dateForRange!;
     DateTimeRange budgetRange = getBudgetDate(budget, dateForRangeLocal);
+    double budgetAmount =
+        periodGlobalAmountToPrimaryCurrency(context, budget, budgetRange);
     bool isOutOfRange = budgetRange.end.difference(DateTime.now()).inDays < 0 ||
         budgetRange.start.difference(DateTime.now()).inDays > 0;
     var widget = StreamBuilder<List<CategoryWithTotal>>(
@@ -421,8 +422,8 @@ class DaySpending extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), budget);
+    double budgetAmount =
+        periodGlobalAmountToPrimaryCurrency(context, budget, budgetRange);
     bool isOutOfRange = budgetRange.end.difference(DateTime.now()).inDays < 0 ||
         budgetRange.start.difference(DateTime.now()).inDays > 0;
     Widget textWidget = Padding(

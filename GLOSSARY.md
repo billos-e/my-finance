@@ -8,7 +8,7 @@ La budgétisation sert à planifier les dépenses d’une période et à compare
 Plage de dates à laquelle s’appliquent un montant global et des allocations.
 
 **Montant global**  
-Somme que l’utilisateur fixe pour l’ensemble d’une période budgétaire.
+Somme que l’utilisateur fixe pour l’ensemble d’une période budgétaire. Comme une allocation, il peut être fixé de façon ponctuelle ou récurrente.
 
 **Allocation**  
 Montant prévu pour une catégorie, exprimé en montant fixe ou en pourcentage du montant global de la période. Une allocation récurrente donne la référence des périodes successives. Une allocation ponctuelle prime pour la période à laquelle elle s’applique.

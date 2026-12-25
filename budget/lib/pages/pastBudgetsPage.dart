@@ -35,6 +35,7 @@ import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:sliver_tools/sliver_tools.dart';
+import 'package:budget/widgets/watchBudgetPlans.dart';
 
 class PastBudgetsPage extends StatelessWidget {
   const PastBudgetsPage({super.key, required String this.budgetPk});
@@ -268,8 +269,9 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
                     amount: 0.92)
                 : Theme.of(context).colorScheme.background;
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    // One reference line for every period: the current one (#11).
+    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
+        context, widget.budget, budgetRange);
 
     return PageFramework(
       backgroundColor: pageBackgroundColor,
@@ -962,11 +964,11 @@ class PastBudgetContainer extends StatelessWidget {
     Color progressBackgroundColor =
         Theme.of(context).colorScheme.secondaryContainer;
     Color progressOverageColor = Theme.of(context).colorScheme.tertiary;
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), budget);
     DateTime dateForRangeLocal =
         dateForRange == null ? DateTime.now() : dateForRange!;
     DateTimeRange budgetRange = getBudgetDate(budget, dateForRangeLocal);
+    double budgetAmount =
+        periodGlobalAmountToPrimaryCurrency(context, budget, budgetRange);
     var widget = StreamBuilder<List<CategoryWithTotal>>(
       stream: database.watchTotalSpentInEachCategoryInTimeRangeFromCategories(
         allWallets: Provider.of<AllWallets>(context),

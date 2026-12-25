@@ -30,6 +30,7 @@ import 'package:flutter/material.dart' hide SliverReorderableList;
 import 'package:flutter/services.dart' hide TextInput;
 import 'package:budget/modified/reorderable_list.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/database/budgetPlanStore.dart';
 
 String? hiddenOnSearchValue;
 
@@ -268,7 +269,8 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
                                   TextFont(
                                     text: convertToMoney(
                                         Provider.of<AllWallets>(context),
-                                        budget.amount,
+                                        Provider.of<BudgetPlans>(context)
+                                            .globalAmount(budget, budgetRange),
                                         currencyKey:
                                             Provider.of<AllWallets>(context)
                                                 .indexedByPk[budget.walletFk]

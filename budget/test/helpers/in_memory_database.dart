@@ -7,11 +7,15 @@ import 'package:sqlite3/open.dart';
 
 /// Opens the app database on a fresh in-memory SQLite. Close it in tearDown.
 FinanceDatabase openInMemoryDatabase() {
-  open.overrideFor(OperatingSystem.linux, _openLinuxSqlite);
+  useHostSqlite();
   // Several databases may be open at once across tests; drift warns otherwise.
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   return FinanceDatabase(NativeDatabase.memory());
 }
+
+/// Loads the host's SQLite library; call before any database is opened.
+void useHostSqlite() =>
+    open.overrideFor(OperatingSystem.linux, _openLinuxSqlite);
 
 // Hosts without the sqlite dev package only ship the versioned runtime library.
 DynamicLibrary _openLinuxSqlite() {
