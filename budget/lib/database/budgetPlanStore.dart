@@ -12,6 +12,8 @@ import 'package:budget/struct/streamHelpers.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 
+part 'budgetPlanActions.dart';
+
 /// A change of the montant global made while viewing [viewedPeriod].
 typedef GlobalAmountChange = ({
   DateTimeRange viewedPeriod,
