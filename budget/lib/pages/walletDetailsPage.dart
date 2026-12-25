@@ -2617,7 +2617,7 @@ class _AllSpendingPastSpendingGraphState
                                     ]
                                   : null,
                               spots: allSpots,
-                              horizontalLineAt: null,
+                              plannedPerPeriod: null,
                               budget: getCustomCycleTempBudget(""),
                               extraCategorySpots: {},
                               categoriesMapped: {},

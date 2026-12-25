@@ -36,6 +36,8 @@ import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
+import 'package:budget/database/budgetHistoryPlan.dart';
+import 'package:budget/database/budgetPlanStore.dart';
 
 class PastBudgetsPage extends StatelessWidget {
   const PastBudgetsPage({super.key, required String this.budgetPk});
@@ -269,9 +271,13 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
                     amount: 0.92)
                 : Theme.of(context).colorScheme.background;
-    // One reference line for every period: the current one (#11).
-    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
-        context, widget.budget, budgetRange);
+    // Each period's prévu, ordered like dateTimeRanges.
+    List<double> plannedPerPeriod = plannedGlobalAmountsPerPeriod(
+      plans: Provider.of<BudgetPlans>(context),
+      budget: widget.budget,
+      periods: dateTimeRanges,
+      allWallets: Provider.of<AllWallets>(context),
+    );
 
     return PageFramework(
       backgroundColor: pageBackgroundColor,
@@ -386,8 +392,10 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                                       widget.budget),
                                         ));
                                       }
-                                      // print(minY);
-                                      // print(maxY);
+                                      // Keep each period's prévu in view.
+                                      for (double planned in plannedPerPeriod) {
+                                        if (planned > maxY) maxY = planned;
+                                      }
                                       return StreamBuilder<List<double?>>(
                                         stream: mergedStreamsCategoriesTotal,
                                         builder: (context,
@@ -484,7 +492,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                             ),
                                             dateRanges: dateTimeRanges,
                                             spots: [spots],
-                                            horizontalLineAt: budgetAmount,
+                                            plannedPerPeriod: plannedPerPeriod,
                                             budget: widget.budget,
                                             extraCategorySpots:
                                                 categorySpentPoints,
@@ -1213,6 +1221,7 @@ class PastBudgetContainer extends StatelessWidget {
                 context,
                 AddBudgetPage(
                   budget: budget,
+                  period: budgetRange,
                   routesToPopAfterDelete: RoutesToPopAfterDelete.All,
                 ),
               );
