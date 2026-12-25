@@ -21,7 +21,7 @@ extension BudgetPlanBalance on FinanceDatabase {
           allocations: inputs.allocations(budget, period).values.where((a) =>
               isInCategoryCheck(
                   a.categoryPk, budget.categoryFks, budget.categoryFksExclude)),
-          inGlobalCurrency: (a) => a.walletFk == budget.walletFk
+          inBudgetCurrency: (a) => a.walletFk == budget.walletFk
               ? a.amount
               : allocationToPrimaryCurrency(allWallets, a) / budgetRatio,
         );

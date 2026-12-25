@@ -189,6 +189,31 @@ void main() {
     expect(june.remaining, closeTo(36000, 1e-6));
   });
 
+  test('percentages summing to 100 leave nothing à répartir, no excédent',
+      () async {
+    final budget = await createBudget(amount: 99999.99, percent: true);
+    await db.setAllocation(budget, 'transport', month(2026, 1), 70.1,
+        PlanChangeScope.fromThisPeriodOn);
+    await db.setAllocation(budget, 'nourriture', month(2026, 1), 29.9,
+        PlanChangeScope.fromThisPeriodOn);
+
+    final january = await balance(month(2026, 1));
+
+    expect(january.remaining, closeTo(0, 1e-6));
+    expect(january.isExcess, isFalse);
+  });
+
+  test(
+      'in amounts, a subcategory counts for nothing even if its parent has '
+      'no allocation', () async {
+    final budget = await createBudget();
+    await createCategory('carburant', parent: 'transport');
+    await db.setAllocation(budget, 'carburant', month(2026, 1), 20000,
+        PlanChangeScope.fromThisPeriodOn);
+
+    expect((await balance(month(2026, 1))).allocated, 0);
+  });
+
   test('Cashew\'s base limits are allocations of every period', () async {
     await createBudget();
     await addBaseLimit('transport', 25000);

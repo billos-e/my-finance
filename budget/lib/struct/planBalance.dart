@@ -1,6 +1,7 @@
-// The reste à répartir of a période budgétaire (GLOSSARY.md): its montant
-// global minus the sum of its allocations. Free of Flutter and of the
-// database: the plan store in database/budgetPlanBalance.dart reads it.
+// The amount still à répartir of a période budgétaire, or its excédent
+// d'allocations (docs/cashew-budgetisation.md): its montant global minus the
+// sum of its allocations. Free of Flutter and of the database: the plan
+// store in database/budgetPlanBalance.dart reads it.
 
 import 'package:budget/struct/budgetPlan.dart';
 
@@ -23,29 +24,27 @@ class PlanBalance {
   /// Positive: the reste à répartir. Negative: the excédent d'allocations.
   double get remaining => globalAmount - allocated;
 
-  /// Whether the allocations exceed the montant global, beyond rounding.
-  bool get isExcess => remaining < -_tolerance;
+  /// Whether the allocations exceed the montant global by a cent or more
+  /// once rounded: converted percentages leave residues below a cent.
+  bool get isExcess => remaining <= -0.005;
 }
-
-// Percentages converted to amounts may leave a residue far below a cent.
-const double _tolerance = 1e-6;
 
 /// The balance of a period whose montant global is [globalAmount], with the
 /// period's [allocations] (amounts already resolved, percentages converted).
 /// Only main categories count; a category without allocation is absent and
-/// counts for nothing. [inGlobalCurrency] converts an allocation's amount to
-/// the currency of [walletFk].
+/// counts for nothing. [inBudgetCurrency] converts an allocation's amount to
+/// the currency of [walletFk], the budget's.
 PlanBalance balanceOfPeriod({
   required double globalAmount,
   required String walletFk,
   required Iterable<PeriodAllocation> allocations,
-  required double Function(PeriodAllocation allocation) inGlobalCurrency,
+  required double Function(PeriodAllocation allocation) inBudgetCurrency,
 }) =>
     PlanBalance(
       globalAmount: globalAmount,
       allocated: allocations
           .where((a) =>
               a.mainCategoryPk == null || a.mainCategoryPk == a.categoryPk)
-          .fold(0.0, (sum, a) => sum + inGlobalCurrency(a)),
+          .fold(0.0, (sum, a) => sum + inBudgetCurrency(a)),
       walletFk: walletFk,
     );

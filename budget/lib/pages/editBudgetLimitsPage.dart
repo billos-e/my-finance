@@ -136,6 +136,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           period: period,
           budgetLimit: budgetAmount,
           showOrigin: budgetUsesPlan(widget.budget),
+          keepsCashewTotal: widget.budget.sharedKey != null,
           showAddCategoryButton: (widget.budget.categoryFks == null ||
               widget.budget.categoryFks?.isEmpty == true),
         ),

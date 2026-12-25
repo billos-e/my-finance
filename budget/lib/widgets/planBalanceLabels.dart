@@ -1,5 +1,6 @@
-// Labels of the plan editor: the reste à répartir of the period and where
-// each allocation comes from (see GLOSSARY.md).
+// Labels of the plan editor: the amount still à répartir of the period, or
+// its excédent d'allocations, and whether each allocation is ponctuelle or
+// récurrente (docs/cashew-budgetisation.md, GLOSSARY.md).
 
 import 'package:budget/struct/budgetPlan.dart';
 import 'package:budget/struct/planBalance.dart';
