@@ -33,6 +33,7 @@ void main() {
     bool income = false,
     List<String>? categoryFksExclude,
     List<String>? walletFks,
+    List<BudgetTransactionFilters>? budgetTransactionFilters,
     String walletFk = '0',
   }) async {
     final start = startDate ?? DateTime(2026, 1, 1);
@@ -54,6 +55,7 @@ void main() {
           income: Value(income),
           categoryFksExclude: Value(categoryFksExclude),
           walletFks: Value(walletFks),
+          budgetTransactionFilters: Value(budgetTransactionFilters),
           walletFk: Value(walletFk),
         ));
     return db.getBudgetInstance(pk);
@@ -283,6 +285,48 @@ void main() {
         db = previous;
       }
     });
+  });
+
+  test(
+      'giving up the initialisation clears the pending import and writes '
+      'nothing', () async {
+    final budget = await createBudget();
+    await addBaseLimit('courses', 'nourriture', 30000);
+    await spend('nourriture', 10000, DateTime(2026, 4, 2, 12));
+
+    await db.abandonCashewImport();
+
+    expect(await db.isCashewImportPending(), isFalse);
+    expect(await hasPlanEntries(budget), isFalse);
+    // Past periods keep the Cashew amounts as prévu.
+    expect(await db.getGlobalAmount(budget, month(2026, 4)), 100000);
+    expect(await allocation(budget, 'nourriture', month(2026, 4)), 30000);
+    // And the initialisation never runs afterwards.
+    expect(
+        await db.initializePlanFromCashewImport(
+            startDate: DateTime(2026, 5, 1)),
+        isFalse);
+    expect(await hasPlanEntries(budget), isFalse);
+  });
+
+  test(
+      'a balance correction before the start adds no period when the '
+      'budget leaves corrections out, as Cashew does by default', () async {
+    await createCategory('0');
+    final budget = await createBudget(
+        startDate: DateTime(2026, 3, 1),
+        budgetTransactionFilters: [
+          BudgetTransactionFilters.defaultBudgetTransactionFilters
+        ]);
+    await spend('0', 50000, DateTime(2025, 6, 1, 12));
+    await spend('nourriture', 7000, DateTime(2026, 4, 10, 12));
+
+    await db.initializePlanFromCashewImport(startDate: DateTime(2026, 5, 1));
+
+    expect(await db.getGlobalAmount(budget, month(2025, 6)), 100000);
+    expect(await db.getGlobalAmount(budget, month(2026, 2)), 100000);
+    expect(await db.getGlobalAmount(budget, month(2026, 3)), 0);
+    expect(await db.getGlobalAmount(budget, month(2026, 4)), 7000);
   });
 
   test(

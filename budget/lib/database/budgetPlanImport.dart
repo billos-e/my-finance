@@ -44,6 +44,13 @@ extension CashewImportPlan on FinanceDatabase {
           .getSingleOrNull() !=
       null;
 
+  /// Gives up the initialisation of a restored Cashew backup: the import is
+  /// no longer pending and nothing is written, so past periods keep the
+  /// Cashew amounts as prévu.
+  Future<void> abandonCashewImport() =>
+      (delete(appSettings)..where((s) => s.settingsPk.equals(_pendingImportPk)))
+          .go();
+
   /// Whether some budget has a plan to initialise: a recurring budget that is
   /// not shared (see [budgetUsesPlan]).
   Future<bool> hasBudgetsUsingPlan() async =>
@@ -82,9 +89,7 @@ extension CashewImportPlan on FinanceDatabase {
     return transaction(() async {
       if (!await isCashewImportPending()) return false;
       await batch((b) => b.insertAll(planEntries, entries));
-      await (delete(appSettings)
-            ..where((s) => s.settingsPk.equals(_pendingImportPk)))
-          .go();
+      await abandonCashewImport();
       return true;
     });
   }
@@ -204,7 +209,10 @@ extension CashewImportPlan on FinanceDatabase {
   }
 
   // The calendar days of the transactions [budget] counts before [before],
-  // oldest first, with the filters of the budget page.
+  // oldest first, with the filters of the budget page. Balance corrections
+  // are left out exactly as in the réalisé: both queries apply the budget's
+  // filters through onlyShowIfFollowsFilters, which excludes them unless the
+  // budget includes them.
   Future<List<DateTime>> _countedTransactionDays(
       Budget budget, DateTime before) async {
     final counted = await getTransactionsInTimeRangeFromCategories(
@@ -264,8 +272,9 @@ int _firstOnOrAfter(List<DateTime> days, DateTime day) {
 // same as _periodContaining gives. From the budget's start date on, each
 // period follows the previous one as budgetPeriodContaining steps forward;
 // before it, and into the first period from it, Cashew steps backwards,
-// which month ends make irregular, so those periods are asked one by one. Dates are built from calendar
-// fields: a Duration of days drifts across a daylight saving change.
+// which month ends make irregular, so those periods are asked one by one.
+// Dates are built from calendar fields: a Duration of days drifts across a
+// daylight saving change.
 // [budget] must have gone through limitBudgetPeriod.
 Iterable<BudgetPeriodRange> _periodsFrom(Budget budget, DateTime from) sync* {
   final cycle = _cycleOf(budget);
