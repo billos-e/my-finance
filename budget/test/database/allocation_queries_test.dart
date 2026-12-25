@@ -1,6 +1,7 @@
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/struct/spendingSummaryHelper.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +63,9 @@ void main() {
         budgetTransactionFilters: null,
         memberTransactionFilters: null,
         budget: budget,
+        // As on the budget page.
+        countUnassignedTransactions: true,
+        includeAllSubCategories: true,
       )
       .first;
 
@@ -121,7 +125,12 @@ void main() {
       final food =
           february.singleWhere((c) => c.category.categoryPk == 'nourriture');
       expect(food.categoryBudgetLimit, isNull);
-      expect(february.fold<double>(0, (sum, c) => sum + c.total), -12000);
+      // The budget page's réalisé.
+      final summary = watchTotalSpentInTimeRangeHelper(
+          dataInput: february,
+          showAllSubcategories: false,
+          multiplyTotalBy: -1);
+      expect(summary.totalSpent, 12000);
     });
 
     test('converts a percentage with the period\'s montant global', () async {

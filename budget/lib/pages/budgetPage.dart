@@ -21,7 +21,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/budgetContainer.dart';
 import 'package:budget/widgets/categoryEntry.dart';
-import 'package:budget/widgets/categoryLimits.dart';
+import 'package:budget/widgets/allocationEditor.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/lineGraph.dart';
@@ -502,7 +502,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                             showIncomeExpenseIcons: showIncomeExpenseIcons,
                             onLongPress: (TransactionCategory category,
                                 CategoryBudgetLimit? categoryBudgetLimit) {
-                              enterCategoryLimitPopup(
+                              openAllocationEditor(
                                 context,
                                 category,
                                 widget.budget.budgetPk,

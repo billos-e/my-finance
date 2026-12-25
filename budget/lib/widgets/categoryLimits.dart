@@ -3,26 +3,21 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryEntry.dart';
-import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
-import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/struct/budgetPlan.dart';
-import 'package:budget/widgets/allocationActions.dart';
-import 'package:budget/widgets/planChangeScopePopup.dart';
+import 'package:budget/widgets/allocationEditor.dart';
 
 import 'package:budget/pages/addButton.dart';
 import 'sliverStickyLabelDivider.dart';
@@ -149,55 +144,52 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                   );
                 },
               ),
-              sliver: ColumnSliver(
-                children: [
-                  SizedBox(height: 5),
-                  for (TransactionCategory category in snapshot.data!)
-                    database.isInCategoryCheck(category.categoryPk,
-                            widget.categoryFks, widget.categoryFksExclude)
-                        ? StreamBuilder<PeriodAllocation?>(
-                            stream: database
-                                .getCategoryLimit(widget.budgetPk,
-                                    category.categoryPk, widget.period)
-                                .$1,
-                            builder: (context, snapshot) {
-                              return CategoryLimitEntry(
-                                category: category,
-                                key: ValueKey(category.categoryPk),
-                                budgetLimit: widget.budgetLimit,
-                                allocation: snapshot.data,
-                                budgetPk: widget.budgetPk,
-                                period: widget.period,
-                                categoryFks: widget.categoryFks,
-                                categoryFksExclude: widget.categoryFksExclude,
-                                isAbsoluteSpendingLimit:
-                                    widget.isAbsoluteSpendingLimit,
-                              );
-                            },
-                          )
-                        : Container(
-                            key: ValueKey(
-                                category.categoryPk.toString() + "Container"),
-                          ),
-                  widget.showAddCategoryButton == false
-                      ? SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 15,
-                            vertical: 10,
-                          ),
-                          child: AddButton(
-                            onTap: () {},
-                            margin: EdgeInsetsDirectional.zero,
-                            openPage: AddCategoryPage(
-                              routesToPopAfterDelete:
-                                  RoutesToPopAfterDelete.None,
+              // One stream of the period's allocations for every entry.
+              sliver: StreamBuilder<Map<String, PeriodAllocation>>(
+                stream:
+                    database.watchAllocations(widget.budgetPk, widget.period),
+                builder: (context, allocationsSnapshot) => ColumnSliver(
+                  children: [
+                    SizedBox(height: 5),
+                    for (TransactionCategory category in snapshot.data!)
+                      database.isInCategoryCheck(category.categoryPk,
+                              widget.categoryFks, widget.categoryFksExclude)
+                          ? CategoryLimitEntry(
+                              category: category,
+                              key: ValueKey(category.categoryPk),
+                              budgetLimit: widget.budgetLimit,
+                              allocations: allocationsSnapshot.data ?? {},
+                              budgetPk: widget.budgetPk,
+                              period: widget.period,
+                              categoryFks: widget.categoryFks,
+                              categoryFksExclude: widget.categoryFksExclude,
+                              isAbsoluteSpendingLimit:
+                                  widget.isAbsoluteSpendingLimit,
+                            )
+                          : Container(
+                              key: ValueKey(
+                                  category.categoryPk.toString() + "Container"),
                             ),
-                            width: null,
+                    widget.showAddCategoryButton == false
+                        ? SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 15,
+                              vertical: 10,
+                            ),
+                            child: AddButton(
+                              onTap: () {},
+                              margin: EdgeInsetsDirectional.zero,
+                              openPage: AddCategoryPage(
+                                routesToPopAfterDelete:
+                                    RoutesToPopAfterDelete.None,
+                              ),
+                              width: null,
+                            ),
                           ),
-                        ),
-                  SizedBox(height: 5),
-                ],
+                    SizedBox(height: 5),
+                  ],
+                ),
               ),
             );
           }
@@ -212,7 +204,7 @@ class CategoryLimitEntry extends StatelessWidget {
   const CategoryLimitEntry({
     required this.category,
     required this.budgetLimit,
-    required this.allocation,
+    required this.allocations,
     required this.budgetPk,
     required this.period,
     required this.categoryFks,
@@ -226,7 +218,8 @@ class CategoryLimitEntry extends StatelessWidget {
   // What a percentage refers to: the montant global, or for a subcategory
   // its parent's allocation, in the primary currency.
   final double budgetLimit;
-  final PeriodAllocation? allocation;
+  // The allocations of the period, by category.
+  final Map<String, PeriodAllocation> allocations;
   final String budgetPk;
   final DateTimeRange period;
   final List<String>? categoryFks;
@@ -236,13 +229,12 @@ class CategoryLimitEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PeriodAllocation? allocation = allocations[category.categoryPk];
     // The allocation is resolved with percentages already converted.
     double categoryLimitAmount = allocation == null
         ? 0
-        : allocation!.amount *
-            amountRatioToPrimaryCurrencyGivenPk(
-                Provider.of<AllWallets>(context, listen: true),
-                allocation!.walletFk);
+        : allocationToPrimaryCurrency(
+            Provider.of<AllWallets>(context, listen: true), allocation);
     return StreamBuilder<List<TransactionCategory>>(
       stream: database.watchAllSubCategoriesOfMainCategory(category.categoryPk),
       builder: (context, snapshot) {
@@ -252,7 +244,7 @@ class CategoryLimitEntry extends StatelessWidget {
         Widget mainCategory = Tappable(
           color: Colors.transparent,
           onTap: () async {
-            enterCategoryLimitPopup(
+            openAllocationEditor(
               context,
               category,
               budgetPk,
@@ -359,7 +351,7 @@ class CategoryLimitEntry extends StatelessWidget {
                                   ?.currency)
                       : convertToPercent(0),
                   onTap: () {
-                    enterCategoryLimitPopup(
+                    openAllocationEditor(
                       context,
                       category,
                       budgetPk,
@@ -448,24 +440,17 @@ class CategoryLimitEntry extends StatelessWidget {
             subCategoryEntries: Column(
               children: [
                 for (TransactionCategory category in subCategories)
-                  StreamBuilder<PeriodAllocation?>(
-                    stream: database
-                        .getCategoryLimit(budgetPk, category.categoryPk, period)
-                        .$1,
-                    builder: (context, snapshot) {
-                      return CategoryLimitEntry(
-                        category: category,
-                        key: ValueKey(category.categoryPk),
-                        budgetLimit: subCategoryBudgetLimit,
-                        allocation: snapshot.data,
-                        budgetPk: budgetPk,
-                        period: period,
-                        isSubCategory: true,
-                        isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
-                        categoryFks: categoryFks,
-                        categoryFksExclude: categoryFksExclude,
-                      );
-                    },
+                  CategoryLimitEntry(
+                    category: category,
+                    key: ValueKey(category.categoryPk),
+                    budgetLimit: subCategoryBudgetLimit,
+                    allocations: allocations,
+                    budgetPk: budgetPk,
+                    period: period,
+                    isSubCategory: true,
+                    isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
+                    categoryFks: categoryFks,
+                    categoryFksExclude: categoryFksExclude,
                   ),
               ],
             ),
@@ -570,137 +555,4 @@ class SubCategoriesContainer extends StatelessWidget {
       ),
     );
   }
-}
-
-// Edits the allocation of [category] for [period]. In a budget using the
-// plan, a new amount, zero included, applies to [period] only or from it on,
-// as the user chooses; the buttons remove or stop the allocation.
-void enterCategoryLimitPopup(
-  context,
-  TransactionCategory category,
-  String budgetPk,
-  DateTimeRange period,
-  Function(double) setSelectedAmount,
-  bool isAbsoluteSpendingLimit,
-) async {
-  Budget budget = await database.getBudgetInstance(budgetPk);
-  PeriodAllocation? allocation =
-      await database.getCategoryLimit(budgetPk, category.categoryPk, period).$2;
-  bool usesPlan = budgetUsesPlan(budget);
-  AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
-  // Plan entries are in the budget's currency; a single limit has its own.
-  String selectedWalletPk = usesPlan
-      ? budget.walletFk
-      : allocation?.walletFk ?? appStateSettings["selectedWalletPk"];
-  double? initialAmount = allocation == null
-      ? null
-      : isAbsoluteSpendingLimit
-          ? allocation.amount *
-              amountRatioToPrimaryCurrencyGivenPk(
-                  allWallets, allocation.walletFk) /
-              amountRatioToPrimaryCurrencyGivenPk(allWallets, selectedWalletPk)
-          : allocation.percent ?? 0;
-  String initialWalletPk = selectedWalletPk;
-  double amount = initialAmount ?? 0;
-  bool confirmed = false;
-  AllocationAction? action;
-  Widget actions = AllocationActions(
-    allocation: allocation,
-    usesPlan: usesPlan,
-    onAction: (selected) {
-      action = selected;
-      popRoute(context);
-    },
-  );
-  await openBottomSheet(
-    context,
-    PopupFramework(
-      title: "enter-limit".tr(),
-      subtitle: category.name,
-      hasPadding: isAbsoluteSpendingLimit == false,
-      icon: CategoryIcon(
-        categoryPk: category.categoryPk,
-        size: 35,
-        borderRadius: 500,
-        margin: EdgeInsetsDirectional.zero,
-        canEditByLongPress: true,
-        onLongPress: () {
-          popRoute(context);
-        },
-        onTap: () {
-          popRoute(context);
-          pushRoute(
-            context,
-            AddCategoryPage(
-              category: category,
-              routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-            ),
-          );
-        },
-      ),
-      underTitleSpace: false,
-      child: isAbsoluteSpendingLimit == false
-          ? SelectAmountValue(
-              setSelectedAmount: (selectedAmountPassed, _) async {
-                if (selectedAmountPassed > 1000) {
-                  selectedAmountPassed = 1000;
-                }
-                selectedAmountPassed = selectedAmountPassed.abs();
-                amount = selectedAmountPassed;
-              },
-              // Keep all the decimals, so don't use convertToPercent(amount)
-              amountPassed: removeTrailingZeroes(amount.toString()),
-              next: () async {
-                confirmed = true;
-                popRoute(context);
-              },
-              nextLabel: "set-limit".tr(),
-              allowZero: true,
-              suffix: "%",
-              extraWidgetAboveNumbers: actions,
-            )
-          : SelectAmount(
-              amountPassed: amount.toString(),
-              allowZero: true,
-              setSelectedAmount: (selectedAmountPassed, _) async {
-                selectedAmountPassed = selectedAmountPassed.abs();
-                amount = selectedAmountPassed;
-              },
-              next: () async {
-                confirmed = true;
-                popRoute(context);
-              },
-              nextLabel: "set-limit".tr(),
-              onlyShowCurrencyIcon: true,
-              enableWalletPicker: !usesPlan,
-              hideWalletPickerIfOneCurrency: true,
-              padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
-              selectedWalletPk: selectedWalletPk,
-              walletPkForCurrency: selectedWalletPk,
-              setSelectedWalletPk: (walletPkPassed) {
-                selectedWalletPk = walletPkPassed;
-              },
-              extraWidgetAboveNumbers: actions,
-            ),
-    ),
-  );
-  if (action == AllocationAction.remove) {
-    await database.removeAllocation(budget, category.categoryPk, period);
-    return;
-  }
-  if (action == AllocationAction.stop) {
-    await database.stopAllocation(budget, category.categoryPk, period);
-    return;
-  }
-  if (!confirmed) return;
-  setSelectedAmount(amount);
-  if (amount == initialAmount && selectedWalletPk == initialWalletPk) return;
-  PlanChangeScope? scope = PlanChangeScope.thisPeriodOnly;
-  if (usesPlan) {
-    scope = await askPlanChangeScope(context, period);
-    if (scope == null) return;
-  }
-  await database.setAllocation(
-      budget, category.categoryPk, period, amount, scope,
-      walletFk: selectedWalletPk);
 }

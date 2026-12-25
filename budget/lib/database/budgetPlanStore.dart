@@ -8,6 +8,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetPeriod.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/struct/combineLatest.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 
@@ -128,7 +129,7 @@ extension BudgetPlanStore on FinanceDatabase {
           Stream<List<CategoryWithTotal>> rows,
           String budgetPk,
           DateTimeRange period) =>
-      _combineLatest(
+      combineLatest(
         rows,
         watchAllocations(budgetPk, period),
         (List<CategoryWithTotal> rows,
@@ -167,9 +168,7 @@ extension BudgetPlanStore on FinanceDatabase {
               (sum, a) =>
                   sum +
                   (inAmounts
-                      ? a.amount *
-                          amountRatioToPrimaryCurrencyGivenPk(
-                              allWallets, a.walletFk)
+                      ? allocationToPrimaryCurrency(allWallets, a)
                       : a.percent ?? 0)));
 
   Future<Map<String, PeriodAllocation>> _allocationsOf(
@@ -378,6 +377,12 @@ DateTimeRange _periodOf(Budget budget, DateTime date) {
   return DateTimeRange(start: period.start, end: period.end);
 }
 
+/// [allocation]'s amount in the primary currency.
+double allocationToPrimaryCurrency(
+        AllWallets allWallets, PeriodAllocation allocation) =>
+    allocation.amount *
+    amountRatioToPrimaryCurrencyGivenPk(allWallets, allocation.walletFk);
+
 CategoryBudgetLimit? _asLimit(String budgetPk, PeriodAllocation? allocation) =>
     allocation == null
         ? null
@@ -388,36 +393,3 @@ CategoryBudgetLimit? _asLimit(String budgetPk, PeriodAllocation? allocation) =>
             amount: allocation.amount,
             walletFk: allocation.walletFk,
           );
-
-// Emits [combine] of the latest values of [a] and [b] once both have one.
-Stream<R> _combineLatest<A, B, R>(
-        Stream<A> a, Stream<B> b, R Function(A, B) combine) =>
-    Stream.multi((controller) {
-      late A lastA;
-      late B lastB;
-      var hasA = false, hasB = false;
-      void emit() {
-        if (hasA && hasB) controller.add(combine(lastA, lastB));
-      }
-
-      final subA = a.listen((value) {
-        lastA = value;
-        hasA = true;
-        emit();
-      }, onError: controller.addError);
-      final subB = b.listen((value) {
-        lastB = value;
-        hasB = true;
-        emit();
-      }, onError: controller.addError);
-      controller
-        ..onPause = () {
-          subA.pause();
-          subB.pause();
-        }
-        ..onResume = () {
-          subA.resume();
-          subB.resume();
-        }
-        ..onCancel = () => Future.wait([subA.cancel(), subB.cancel()]);
-    });
