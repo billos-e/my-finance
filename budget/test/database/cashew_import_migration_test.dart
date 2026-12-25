@@ -93,9 +93,10 @@ void main() {
   test(
       'a Cashew backup leaves the initialisation pending across restarts, '
       'until it runs once', () async {
+    // Before the backup: its tables store their creation time as defaults.
+    final since = DateTime.now();
     final file = await backupAt(46);
 
-    final since = DateTime.now();
     var db = await launch(file);
     await migrateAndValidateIgnoringNowDefaults(verifier, db, 47, since: since);
     expect(await db.isCashewImportPending(), isTrue);
