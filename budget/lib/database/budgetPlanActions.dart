@@ -13,7 +13,7 @@ extension BudgetPlanActions on FinanceDatabase {
   /// differs. A subcategory's entry converts with its parent's allocation in
   /// that period, or, without one, with the montant global, as Cashew does
   /// for its limits. Over zero, an amount becomes 0 %. Refused, with false,
-  /// when the percent mode is locked (see [BudgetPlans.locksPercentModeOf]).
+  /// when the percent mode is locked (see [PercentModeLock.locksPercentModeOf]).
   Future<bool> switchPercentMode(Budget budget, AllWallets allWallets,
       {required bool toAmounts}) {
     return transaction(() async {
@@ -29,7 +29,7 @@ extension BudgetPlanActions on FinanceDatabase {
         final amount = entry.amount;
         final categoryPk = entry.categoryFk;
         if (amount == null || categoryPk == null) continue;
-        final reference = inputs.conversionReference(
+        final reference = inputs.percentBase(
             stored, categoryPk, _conversionPeriodOf(stored, entry), allWallets);
         converted[entry.planEntryPk] = toAmounts
             ? amount * reference / 100
@@ -108,12 +108,20 @@ DateTimeRange _conversionPeriodOf(Budget budget, PlanEntry entry) {
   return _periodOf(budget, DateTime(end.year, end.month, end.day + 1, 12));
 }
 
+extension PercentModeLock on BudgetPlans {
+  /// Whether the percent mode of [budget] is locked: its plan has entries
+  /// but it is a custom or shared budget, whose periods can't convert them.
+  bool locksPercentModeOf(Budget budget) =>
+      locksSettingsOf(budget) && !budgetUsesPlan(budget);
+}
+
 extension on _PlanInputs {
   // What an allocation of [categoryPk] in [period] is a percentage of, in
-  // the budget's currency: the montant global, or the parent's allocation
-  // for a subcategory, in the budget's current mode.
-  double conversionReference(Budget budget, String categoryPk,
-      DateTimeRange period, AllWallets allWallets) {
+  // the budget's currency and current mode: the montant global, or for a
+  // subcategory its parent's allocation, or without one the montant global,
+  // as Cashew's toggle does for a sub-limit without parent limit.
+  double percentBase(Budget budget, String categoryPk, DateTimeRange period,
+      AllWallets allWallets) {
     final globalAmount =
         BudgetPlans(_entriesByBudget[budget.budgetPk] ?? const [])
             .globalAmount(budget, period);
@@ -121,8 +129,7 @@ extension on _PlanInputs {
     if (parentPk == null || parentPk == categoryPk) return globalAmount;
     final parent = allocations(budget, period)[parentPk];
     if (parent == null) return globalAmount;
-    return parent.amount *
-        amountRatioToPrimaryCurrencyGivenPk(allWallets, parent.walletFk) /
+    return allocationToPrimaryCurrency(allWallets, parent) /
         amountRatioToPrimaryCurrencyGivenPk(allWallets, budget.walletFk);
   }
 }

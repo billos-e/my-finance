@@ -335,14 +335,9 @@ class BudgetPlans {
   /// Whether the plan of [budget] has entries, whatever the budget's type.
   /// Its currency is then locked: changing it would not convert the entries.
   /// Its percent mode changes only through switchPercentMode (see
-  /// [locksPercentModeOf]).
+  /// locksPercentModeOf in database/budgetPlanActions.dart).
   bool locksSettingsOf(Budget budget) =>
       _entriesByBudget[budget.budgetPk]?.isNotEmpty ?? false;
-
-  /// Whether the percent mode of [budget] is locked: its plan has entries
-  /// but it is a custom or shared budget, whose periods can't convert them.
-  bool locksPercentModeOf(Budget budget) =>
-      locksSettingsOf(budget) && !budgetUsesPlan(budget);
 
   /// The montant global of [budget] for [period], in the budget's currency.
   double globalAmount(Budget budget, DateTimeRange period) =>

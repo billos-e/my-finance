@@ -204,6 +204,22 @@ void main() {
     expect(await amountIn('carburant', 2), 5000);
   });
 
+  test(
+      'a subcategory\'s récurrente starting without parent allocation is '
+      'then a percentage of the parent\'s later allocation', () async {
+    final budget = await createBudget(percent: false);
+    await db.setAllocation(
+        budget, 'carburant', month(2), 6000, PlanChangeScope.fromThisPeriodOn);
+    await db.setAllocation(
+        budget, 'transport', month(3), 30000, PlanChangeScope.fromThisPeriodOn);
+
+    await switchTo(amounts: false);
+
+    // 6 000 over February's montant global of 100 000, then of 30 000.
+    expect(await percentIn('carburant', 4), 6);
+    expect(await amountIn('carburant', 4), 1800);
+  });
+
   test('zero stays zero, no allocation stays none', () async {
     final budget = await createBudget(percent: false);
     await db.setAllocation(
