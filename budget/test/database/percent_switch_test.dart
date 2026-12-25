@@ -261,6 +261,44 @@ void main() {
       await expectRoundTripKeepsPlannedAmounts();
     });
 
+    test('a subcategory under a stopped parent stays without allocation',
+        () async {
+      final budget = await createBudget(percent: true);
+      await db.setAllocation(
+          budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(
+          budget, 'carburant', month(1), 50, PlanChangeScope.fromThisPeriodOn);
+      await db.stopAllocation(budget, 'transport', month(6));
+      await db.setAllocation(
+          budget, 'transport', month(9), 30, PlanChangeScope.fromThisPeriodOn);
+      final before = await plannedAmounts();
+
+      await switchTo(amounts: true);
+      expect(await plannedAmounts(), before);
+      expect(await amountIn('carburant', month(5)), 10000);
+      expect(await amountIn('carburant', month(6)), isNull);
+      expect(await amountIn('carburant', month(9)), 15000);
+      await switchTo(amounts: false);
+      expect(await plannedAmounts(), before);
+    });
+
+    test('a Cashew sub-limit without parent limit stays without allocation',
+        () async {
+      final budget = await createBudget(percent: true);
+      await addBaseLimit('carburant', 50);
+      await db.setAllocation(
+          budget, 'transport', month(3), 20, PlanChangeScope.thisPeriodOnly);
+      final before = await plannedAmounts();
+
+      await switchTo(amounts: true);
+      expect(await plannedAmounts(), before);
+      expect(await amountIn('carburant', month(3)), 10000);
+      expect(await amountIn('carburant', month(4)), isNull);
+
+      await switchTo(amounts: false);
+      expect(await plannedAmounts(), before);
+    });
+
     test('a two-week cycle', () async {
       final budget = await createBudget(
         percent: false,
@@ -300,17 +338,6 @@ void main() {
           PlanChangeScope.fromThisPeriodOn);
       await db.setAllocation(budget, 'transport', month(3), 30000,
           PlanChangeScope.fromThisPeriodOn);
-
-      await expectRefused(PercentSwitchRefusal.noParentAllocation);
-    });
-
-    test('a percentage of a parent stopped from some period', () async {
-      final budget = await createBudget(percent: true);
-      await db.setAllocation(
-          budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
-      await db.setAllocation(
-          budget, 'carburant', month(1), 50, PlanChangeScope.fromThisPeriodOn);
-      await db.stopAllocation(budget, 'transport', month(6));
 
       await expectRefused(PercentSwitchRefusal.noParentAllocation);
     });

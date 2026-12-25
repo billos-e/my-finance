@@ -15,7 +15,7 @@ enum PercentSwitchRefusal {
   /// or a parent allocation of zero: it has no percentage.
   zeroReference,
 
-  /// In some period, a subcategory is planned while its parent has no
+  /// In some period, a subcategory has an amount while its parent has no
   /// allocation: in percent mode it would have none.
   noParentAllocation,
 }
@@ -55,6 +55,9 @@ extension BudgetPlanActions on FinanceDatabase {
             in plan.limitUpdates.entries)
           limit.copyWith(amount: amount, dateTimeModified: Value(now)),
       ]);
+      for (final limit in plan.limitDeletes) {
+        await deleteCategoryBudgetLimit(limit.categoryLimitPk);
+      }
       for (final MapEntry(key: entry, value: amount)
           in plan.entryUpdates.entries) {
         if (amount == entry.amount) continue;
@@ -230,6 +233,8 @@ class _UnitSwitch {
   final List<PlanEntry> _entries;
 
   final Map<CategoryBudgetLimit, double> limitUpdates = {};
+  // Limits resolving to no allocation, which only their absence expresses.
+  final List<CategoryBudgetLimit> limitDeletes = [];
   final Map<PlanEntry, double?> entryUpdates = {};
   final List<_AddedEntry> addedEntries = [];
 
@@ -289,7 +294,11 @@ class _UnitSwitch {
     double? carried;
     if (limit != null) {
       carried = _converted(categoryPk, 0);
-      limitUpdates[limit] = _inLimitCurrency(carried!, limit);
+      if (carried == null) {
+        limitDeletes.add(limit);
+      } else {
+        limitUpdates[limit] = _inLimitCurrency(carried, limit);
+      }
     }
     List<PlanEntry>? pending; // récurrentes waiting for their first value
     for (var i = 1; i < _segments.length; i++) {
@@ -341,8 +350,10 @@ class _UnitSwitch {
     ).amount;
     if (raw == null) return null;
     final allocation = _allocations[i][categoryPk];
-    // Planned, yet no allocation: a subcategory without parent allocation.
+    // Planned, yet no allocation: in percent mode, a subcategory without
+    // parent allocation. In amounts, a null amount keeps it without one.
     if (allocation == null) {
+      if (toAmounts) return null;
       throw _Refused(PercentSwitchRefusal.noParentAllocation);
     }
     final amount = _inBudgetCurrency(allocation);
