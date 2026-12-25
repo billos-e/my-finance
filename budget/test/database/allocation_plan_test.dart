@@ -53,6 +53,19 @@ void main() {
           Budget budget, String category, DateTimeRange period) async =>
       (await db.getAllocation(budget, category, period))?.amount;
 
+  // A Cashew category limit: the base plan of the category.
+  Future<void> addBaseLimit(String category, double amount) =>
+      db.createOrUpdateCategoryLimit(
+        insert: true,
+        CategoryBudgetLimit(
+          categoryLimitPk: '-1',
+          categoryFk: category,
+          budgetFk: 'courses',
+          amount: amount,
+          walletFk: '0',
+        ),
+      );
+
   setUp(() async {
     await createCategory('transport');
     await createCategory('vetements');
@@ -173,15 +186,48 @@ void main() {
       expect(await allocation(budget, 'carburant', month(2026, 3)), 15000);
     });
 
-    test(
-        'a subcategory whose parent has no allocation takes the montant global',
+    test('a subcategory follows its parent\'s allocation, zero or stopped',
+        () async {
+      await createCategory('carburant', parent: 'transport');
+      final budget = await createBudget(amount: 100000, percent: true);
+      await db.setAllocation(budget, 'transport', month(2026, 4), 20,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(budget, 'carburant', month(2026, 4), 50,
+          PlanChangeScope.fromThisPeriodOn);
+
+      await db.setAllocation(budget, 'transport', month(2026, 5), 0,
+          PlanChangeScope.thisPeriodOnly);
+      await db.stopAllocation(budget, 'transport', month(2026, 6));
+
+      expect(await allocation(budget, 'carburant', month(2026, 4)), 10000);
+      expect(await allocation(budget, 'carburant', month(2026, 5)), 0);
+      expect(await db.getAllocation(budget, 'carburant', month(2026, 6)),
+          isNull);
+    });
+
+    test('a subcategory whose parent never had an allocation has none',
         () async {
       await createCategory('carburant', parent: 'transport');
       final budget = await createBudget(amount: 100000, percent: true);
       await db.setAllocation(budget, 'carburant', month(2026, 1), 5,
           PlanChangeScope.fromThisPeriodOn);
 
-      expect(await allocation(budget, 'carburant', month(2026, 2)), 5000);
+      expect(await db.getAllocation(budget, 'carburant', month(2026, 2)),
+          isNull);
+    });
+
+    test('a Cashew sub-limit without parent limit gives no allocation',
+        () async {
+      await createCategory('carburant', parent: 'transport');
+      final budget = await createBudget(amount: 100000, percent: true);
+      await addBaseLimit('carburant', 50);
+
+      expect(await db.getAllocation(budget, 'carburant', month(2026, 2)),
+          isNull);
+
+      await db.setAllocation(budget, 'transport', month(2026, 3), 20,
+          PlanChangeScope.thisPeriodOnly);
+      expect(await allocation(budget, 'carburant', month(2026, 3)), 10000);
     });
   });
 
@@ -201,18 +247,6 @@ void main() {
   });
 
   group('Cashew\'s category limits are the base plan', () {
-    Future<void> addBaseLimit(String category, double amount) =>
-        db.createOrUpdateCategoryLimit(
-          insert: true,
-          CategoryBudgetLimit(
-            categoryLimitPk: '-1',
-            categoryFk: category,
-            budgetFk: 'courses',
-            amount: amount,
-            walletFk: '0',
-          ),
-        );
-
     test('a base limit applies from the budget\'s start until a change',
         () async {
       final budget = await createBudget();

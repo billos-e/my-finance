@@ -372,10 +372,8 @@ class CategoryLimitEntry extends StatelessWidget {
           ),
         );
         if (hasSubCategories) {
-          // Without allocation, a subcategory percentage is of the montant
-          // global (see resolveAllocations).
-          double subCategoryBudgetLimit =
-              allocation == null ? budgetLimit : categoryLimitAmount;
+          // What the subcategories' percentages refer to.
+          double subCategoryBudgetLimit = categoryLimitAmount;
           return SubCategoriesContainer(
             mainCategory: mainCategory,
             separatorBanner: Column(
