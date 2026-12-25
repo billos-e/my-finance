@@ -55,3 +55,6 @@ keystore.jks
 
 /.firebase
 .firebase/
+# Firebase config, written by tool/firebase_config.dart (docs/firebase-config.md)
+/android/app/google-services*.json
+/firebase-config.json

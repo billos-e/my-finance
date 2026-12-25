@@ -8,6 +8,7 @@ import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/gmailFeature.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/shareBudget.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -82,7 +83,7 @@ Future<bool> signInGoogle(
     Function()? next}) async {
   // bool isConnected = false;
   if (await checkLockedFeatureIfInDemoMode(context) == false) return false;
-  if (appStateSettings["emailScanning"] == false) gMailPermissions = false;
+  if (!emailScanningEnabled) gMailPermissions = false;
 
   try {
     if (gMailPermissions == true &&
@@ -129,11 +130,15 @@ Future<bool> signInGoogle(
               ]
             : [])
       ];
-      googleSignIn = getPlatform() == PlatformOS.isIOS
+      googleSignIn = kIsWeb
           ? signIn.GoogleSignIn(
-              clientId: DefaultFirebaseOptions.currentPlatform.iosClientId,
+              clientId: DefaultFirebaseOptions.googleWebClientId,
               scopes: scopes)
-          : signIn.GoogleSignIn.standard(scopes: scopes);
+          : getPlatform() == PlatformOS.isIOS
+              ? signIn.GoogleSignIn(
+                  clientId: DefaultFirebaseOptions.currentPlatform?.iosClientId,
+                  scopes: scopes)
+              : signIn.GoogleSignIn.standard(scopes: scopes);
       // googleSignIn?.currentUser?.clearAuthCache();
 
       final signIn.GoogleSignInAccount? account = silentSignIn == true
@@ -880,7 +885,7 @@ class _BackupManagementState extends State<BackupManagement> {
                     Expanded(
                       child: AboutInfoBox(
                         title: "web-app".tr(),
-                        link: "https://budget-track.web.app/",
+                        link: "https://my-finance-billos.web.app/",
                         color: appStateSettings["materialYou"]
                             ? Theme.of(context).colorScheme.secondaryContainer
                             : getColor(context, "lightDarkAccentHeavyLight"),

@@ -6,6 +6,7 @@ import 'package:budget/pages/addEmailTemplate.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/gmailFeature.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
@@ -392,7 +393,7 @@ Future<void> parseEmailsInBackground(context,
     {bool sayUpdates = false, bool forceParse = false}) async {
   if (appStateSettings["hasSignedIn"] == false) return;
   if (errorSigningInDuringCloud == true) return;
-  if (appStateSettings["emailScanning"] == false) return;
+  if (!emailScanningEnabled) return;
   // Prevent sign-in on web - background sign-in cannot access Google Drive etc.
   if (kIsWeb && !entireAppLoaded) return;
   // print(entireAppLoaded);

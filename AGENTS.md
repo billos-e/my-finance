@@ -6,6 +6,8 @@ Keep My Finance changes modular so upstream Cashew changes can still be merged. 
 
 Run `flutter test` in `budget/`; database tests use `test/helpers/in_memory_database.dart`. CI is `.github/workflows/ci.yml`.
 
+Firebase config files stay out of git; building the APK or PWA needs them. See `docs/firebase-config.md`.
+
 ## Agent skills
 
 ### Issue tracker
