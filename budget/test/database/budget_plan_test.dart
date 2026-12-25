@@ -350,13 +350,13 @@ void main() {
       await db.setGlobalAmount(
           budget, month(2026, 3), 120000, PlanChangeScope.fromThisPeriodOn);
 
-      // The edit form, opened in April, carries April's montant global; the
-      // spending goals page saves it when the limit type is switched.
-      await db.saveEditedBudget(
-          budget.copyWith(amount: 120000, isAbsoluteSpendingLimit: true));
+      // The edit form, opened in April, carries April's montant global
+      // along with the other fields it saves.
+      await db
+          .saveEditedBudget(budget.copyWith(amount: 120000, name: 'Maison'));
 
       final saved = await db.getBudgetInstance('courses');
-      expect(saved.isAbsoluteSpendingLimit, true);
+      expect(saved.name, 'Maison');
       expect(await db.getGlobalAmount(saved, month(2026, 1)), 100000);
       expect(await db.getGlobalAmount(saved, month(2026, 2)), 100000);
       expect(await db.getGlobalAmount(saved, month(2026, 4)), 120000);
