@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../generated_migrations/schema.dart';
 import '../helpers/in_memory_database.dart';
+import '../helpers/schema_verification.dart';
 
 // Schema helpers come from drift_schemas/drift_schema_v{46,47}.json:
 //   dart run drift_dev schema generate <dir with those two files> test/generated_migrations/
@@ -23,6 +24,7 @@ void main() {
 
   test('upgrading from schema 46 to 47 keeps the data and adds the plan',
       () async {
+    final since = DateTime.now();
     final schema = await verifier.schemaAt(46);
     final startDate = DateTime(2026, 1, 1).millisecondsSinceEpoch ~/ 1000;
     final raw = schema.rawDatabase;
@@ -62,7 +64,8 @@ void main() {
     // The migration code reads the global database.
     database = db;
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 47);
+    await migrateAndValidateIgnoringNowDefaults(verifier, db, 47,
+        since: since);
 
     final budget = await db.getBudgetInstance('courses');
     expect((budget.name, budget.amount, budget.reoccurrence),
