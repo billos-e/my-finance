@@ -23,7 +23,8 @@ import 'package:provider/provider.dart';
 /// Edits the allocation of [category] in the budget [budgetPk] for [period],
 /// in place of Cashew's limit editor. In a budget using the plan, a new
 /// amount, zero included, applies to [period] only or from it on, as the user
-/// chooses; dismissing the sheet changes nothing.
+/// chooses; dismissing the sheet changes nothing. A shared budget keeps
+/// Cashew's editor.
 void openAllocationEditor(
   context,
   TransactionCategory category,
@@ -57,14 +58,18 @@ void openAllocationEditor(
   double amount = initialAmount ?? 0;
   bool confirmed = false;
   AllocationAction? action;
-  Widget actions = AllocationActions(
-    allocation: allocation,
-    usesPlan: usesPlan,
-    onAction: (selected) {
-      action = selected;
-      popRoute(context);
-    },
-  );
+  // A shared budget keeps Cashew's editor exactly (spec, Out of Scope).
+  bool isShared = budget.sharedKey != null;
+  Widget? actions = isShared
+      ? null
+      : AllocationActions(
+          allocation: allocation,
+          usesPlan: usesPlan,
+          onAction: (selected) {
+            action = selected;
+            popRoute(context);
+          },
+        );
   await openBottomSheet(
     context,
     PopupFramework(
@@ -143,6 +148,14 @@ void openAllocationEditor(
   }
   if (action == AllocationAction.stop) {
     await database.stopAllocation(budget, category.categoryPk, period);
+    return;
+  }
+  if (isShared) {
+    // Cashew: dismissing the sheet saves too, and zero removes the limit.
+    setSelectedAmount(amount);
+    await database.setAllocation(budget, category.categoryPk, period, amount,
+        PlanChangeScope.thisPeriodOnly,
+        walletFk: selectedWalletPk);
     return;
   }
   if (!confirmed) return;

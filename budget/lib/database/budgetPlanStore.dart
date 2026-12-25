@@ -118,10 +118,14 @@ extension BudgetPlanStore on FinanceDatabase {
   /// Sets the allocation of [categoryPk] in [budget] to [amount] (a
   /// percentage in percent mode, zero included) for [period] only, or from
   /// [period] on. A budget without plan (see [budgetUsesPlan]) keeps Cashew's
-  /// single limit, in the currency of [walletFk].
+  /// single limit, in the currency of [walletFk]; for a shared budget, as in
+  /// Cashew, zero removes it.
   Future<void> setAllocation(Budget budget, String categoryPk,
       DateTimeRange period, double amount, PlanChangeScope scope,
       {String? walletFk}) {
+    if (budget.sharedKey != null && amount == 0) {
+      return _deleteBaseLimit(budget, categoryPk);
+    }
     if (!budgetUsesPlan(budget)) {
       return _setBaseLimit(
           budget, categoryPk, amount, walletFk ?? budget.walletFk);

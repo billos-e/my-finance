@@ -401,4 +401,21 @@ void main() {
     expect(saved.walletFk, budget.walletFk);
     expect(await allocation(saved, 'transport', month(2026, 3)), 20000);
   });
+
+  test('a shared budget keeps Cashew\'s limit: zero removes it', () async {
+    final created = await createBudget();
+    await db
+        .update(db.budgets)
+        .replace(created.copyWith(sharedKey: const Value('partage')));
+    final budget = await db.getBudgetInstance('courses');
+
+    await db.setAllocation(budget, 'transport', month(2026, 3), 12000,
+        PlanChangeScope.thisPeriodOnly);
+    expect(await allocation(budget, 'transport', month(2026, 1)), 12000);
+    expect(await allocation(budget, 'transport', month(2026, 7)), 12000);
+
+    await db.setAllocation(
+        budget, 'transport', month(2026, 3), 0, PlanChangeScope.thisPeriodOnly);
+    expect(await db.getAllocation(budget, 'transport', month(2026, 3)), isNull);
+  });
 }
