@@ -6,9 +6,9 @@ My Finance (`com.billose.myfinance`) uses its own Firebase project, `my-finance-
 
 1. Create a Firebase project on the free Spark plan and enable Google sign-in (Authentication).
 2. Register an Android app with your applicationId and the SHA-1 of every key that signs your APKs (`cd budget/android && ./gradlew signingReport`). Register a web app.
-3. Keep the Google consent screen to the `drive.appdata` scope. My Finance never asks for Gmail.
+3. The consent screen needs `drive.appdata` (backups and sync), plus `drive.file` only if you upload transaction attachments. My Finance never asks for Gmail.
 4. Download the Android `google-services.json` and save the web app's `firebaseConfig` object as JSON in `firebase-web-config.json`. Put both in `.secrets/firebase/` at the repo root, which git ignores.
-5. If your project or applicationId differ, replace `my-finance-billos` in `budget/.firebaserc`, `budget/firebase.json` and the `my-finance-billos.web.app` links, and `com.billose.myfinance` in `budget/android/app/build.gradle`.
+5. If your project differs, replace `my-finance-billos` in `budget/.firebaserc`, `budget/firebase.json` and the `my-finance-billos.web.app` links. If your applicationId differs, replace `com.billose.myfinance` everywhere under `budget/android/app/` (`build.gradle`, the manifests' `package` and the Kotlin `package` lines): home-screen widgets look up their classes under the applicationId.
 
 ## Build
 
@@ -19,7 +19,7 @@ flutter build apk --debug
 flutter build web --dart-define-from-file=firebase-config.json
 ```
 
-The tool writes the gitignored `android/app/google-services.json` (read by Android) and `firebase-config.json` (read by the web build, including the web OAuth client used by Google sign-in). Add the same `--dart-define-from-file` flag to `flutter run -d chrome`. `firebase deploy --only hosting` adds it through `firebase.json`.
+The tool writes `android/app/google-services.json` (read by Android) and `firebase-config.json` (read by the web build, including the web OAuth client used by Google sign-in). Add the same `--dart-define-from-file` flag to `flutter run -d chrome`. `firebase deploy --only hosting` adds it through `firebase.json`.
 
 For Google sign-in on the web, the web OAuth client (auto-created by Firebase) must list your hosting domains and `http://localhost:<port>` under authorized JavaScript origins in the Google Cloud console.
 

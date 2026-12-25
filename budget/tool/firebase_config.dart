@@ -42,7 +42,7 @@ Map<String, String> firebaseDartDefines({
   required Map<String, dynamic> webConfig,
   required Map<String, dynamic> googleServices,
 }) {
-  String web(String key) {
+  String requiredWebValue(String key) {
     final value = webConfig[key];
     if (value is! String || value.isEmpty) {
       throw FormatException('firebase-web-config.json has no "$key"');
@@ -62,12 +62,12 @@ Map<String, String> firebaseDartDefines({
   }
 
   return {
-    'FIREBASE_API_KEY': web('apiKey'),
-    'FIREBASE_APP_ID': web('appId'),
-    'FIREBASE_MESSAGING_SENDER_ID': web('messagingSenderId'),
-    'FIREBASE_PROJECT_ID': web('projectId'),
-    'FIREBASE_AUTH_DOMAIN': web('authDomain'),
-    'FIREBASE_STORAGE_BUCKET': web('storageBucket'),
+    'FIREBASE_API_KEY': requiredWebValue('apiKey'),
+    'FIREBASE_APP_ID': requiredWebValue('appId'),
+    'FIREBASE_MESSAGING_SENDER_ID': requiredWebValue('messagingSenderId'),
+    'FIREBASE_PROJECT_ID': requiredWebValue('projectId'),
+    'FIREBASE_AUTH_DOMAIN': requiredWebValue('authDomain'),
+    'FIREBASE_STORAGE_BUCKET': requiredWebValue('storageBucket'),
     'GOOGLE_WEB_CLIENT_ID': webClientId,
   };
 }
