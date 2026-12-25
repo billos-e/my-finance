@@ -36,6 +36,7 @@ void main() {
 
   Future<Budget> createBudget({
     required bool percent,
+    double amount = 100000,
     BudgetReoccurence reoccurrence = BudgetReoccurence.monthly,
     int periodLength = 1,
     DateTime? startDate,
@@ -43,7 +44,7 @@ void main() {
     await db.into(db.budgets).insert(BudgetsCompanion.insert(
           budgetPk: const Value('courses'),
           name: 'Courses',
-          amount: 100000,
+          amount: amount,
           startDate: startDate ?? DateTime(2026, 1, 1),
           endDate: startDate ?? DateTime(2026, 1, 1),
           periodLength: periodLength,
@@ -356,6 +357,33 @@ void main() {
     expect(await amountIn('transport', month(2)), 30000);
   });
 
+  test(
+      'a récurrente overshadowed where its parent is at 0 converts with the '
+      'nearest period where it is not', () async {
+    final budget = await createBudget(percent: false);
+    await db.setAllocation(
+        budget, 'transport', month(1), 20000, PlanChangeScope.fromThisPeriodOn);
+    await db.setAllocation(
+        budget, 'transport', month(3), 0, PlanChangeScope.thisPeriodOnly);
+    await db.setAllocation(
+        budget, 'carburant', month(3), 5000, PlanChangeScope.fromThisPeriodOn);
+    // Hidden in March by a ponctuelle, then by the April récurrente.
+    await db.setAllocation(
+        budget, 'carburant', month(3), 0, PlanChangeScope.thisPeriodOnly);
+    await db.setAllocation(
+        budget, 'carburant', month(4), 6000, PlanChangeScope.fromThisPeriodOn);
+
+    await expectRoundTripKeepsPlannedAmounts();
+    await switchTo(amounts: false);
+    await db.removeAllocation(await current(), 'carburant', month(3));
+
+    // 5 000 of April's 20 000; under March's transport at 0, it gives 0.
+    final march =
+        await db.getAllocation(await current(), 'carburant', month(3));
+    expect(march!.percent, 25);
+    expect(march.amount, 0);
+  });
+
   group('refused, with nothing written', () {
     test(
         'carburant at 6 000 from February while transport only has an '
@@ -407,6 +435,17 @@ void main() {
 
       await expectRefused(PercentSwitchBlock.zeroReference,
           period: month(6, 2025), category: 'transport');
+    });
+
+    test('a Cashew limit over a base amount of 0, from the budget\'s start',
+        () async {
+      final budget = await createBudget(percent: false, amount: 0);
+      await addBaseLimit('vetements', 10000);
+      await db.setGlobalAmount(
+          budget, month(3), 100000, PlanChangeScope.fromThisPeriodOn);
+
+      await expectRefused(PercentSwitchBlock.zeroReference,
+          period: month(1), category: 'vetements');
     });
 
     test('a custom budget with plan entries', () async {

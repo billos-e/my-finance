@@ -294,10 +294,11 @@ class _UnitSwitch {
       }
     }
     final sorted = starts.toList()..sort();
-    final DateTimeRange before;
-    if (sorted.isEmpty) {
-      before = _periodAt(DateTime.now());
-    } else {
+    // Before every entry, the base plan: from the budget's first period,
+    // the one a refusal names, unless an entry comes earlier.
+    var before = _periodAt(budget.startDate);
+    if (sorted.isNotEmpty &&
+        !calendarDay(before.start).isBefore(sorted.first)) {
       final first = sorted.first;
       before = _periodAt(DateTime(first.year, first.month, first.day - 1));
     }
@@ -394,26 +395,56 @@ class _UnitSwitch {
   }
 
   // Converts récurrentes of [categoryPk] that resolve in no period, with
-  // the reference of segment [i], the first one they would apply to.
+  // the reference of segment [i], the first one they would apply to. They
+  // decide no prévu today, so they never refuse the switch: where the
+  // reference of segment [i] is 0 or none, they convert with the nearest
+  // segment where it is not, later first, both ways, so a round trip keeps
+  // them. Should the entry hiding them be removed, segment [i] gets what its
+  // reference allows (0 or none), as any value would.
   void _convertHidden(String categoryPk, List<PlanEntry> recurring, int i) {
     for (final e in recurring) {
       final planned = e.amount;
-      try {
-        entryUpdates[e] = planned == null
-            ? null
-            : toAmounts
-                ? _hiddenAmount(categoryPk, planned, i)
-                : _percentOf(categoryPk, planned, i);
-      } on _Refused catch (refused) {
-        _refusals.add(refused);
-      }
+      entryUpdates[e] = planned == null
+          ? null
+          : toAmounts
+              ? _hiddenAmount(categoryPk, planned, i)
+              : _hiddenPercent(categoryPk, planned, i);
     }
   }
 
-  // [percent] of the reference of segment [i] as an amount; none for a
+  // [amount] as a percentage of the reference of segment [i], or of the
+  // nearest segment where it has one; 0 % if none has.
+  double _hiddenPercent(String categoryPk, double amount, int i) {
+    for (var d = 0; d < _segments.length; d++) {
+      for (final j in {i + d, i - d}) {
+        if (j < 0 || j >= _segments.length) continue;
+        try {
+          return _percentOf(categoryPk, amount, j);
+        } on _Refused {
+          continue;
+        }
+      }
+    }
+    return 0;
+  }
+
+  // [percent] as an amount, of the reference of segment [i] or, as for
+  // [_hiddenPercent], of the nearest segment where it is not 0 or none, so a
+  // round trip keeps it; of segment [i]'s if none is: 0, or none for a
   // subcategory whose parent has no allocation, as resolution gives.
   double? _hiddenAmount(String categoryPk, double percent, int i) {
-    final reference = _referenceOrNull(categoryPk, i);
+    double? reference = _referenceOrNull(categoryPk, i);
+    for (var d = 0; d < _segments.length; d++) {
+      final found = [i + d, i - d]
+          .where((j) => j >= 0 && j < _segments.length)
+          .map((j) => _referenceOrNull(categoryPk, j))
+          .where((r) => r != null && r != 0)
+          .firstOrNull;
+      if (found != null) {
+        reference = found;
+        break;
+      }
+    }
     return reference == null ? null : _toCents(percent * reference / 100);
   }
 
