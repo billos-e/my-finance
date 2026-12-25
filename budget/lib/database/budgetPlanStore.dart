@@ -116,11 +116,17 @@ extension BudgetPlanStore on FinanceDatabase {
   Future<void> deletePlanOfBudget(String budgetPk) async =>
       _deleteEntries(await _entriesOf(budgetPk));
 
-  // Every deletion of plan entries goes through here (sync logs: #13).
+  // Every deletion of plan entries goes through here, so that each one is
+  // logged for sync (database/planEntriesSync.dart).
   Future<void> _deleteEntries(Iterable<PlanEntry> entries) async {
     final pks = entries.map((e) => e.planEntryPk).toList();
     if (pks.isEmpty) return;
-    await (delete(planEntries)..where((e) => e.planEntryPk.isIn(pks))).go();
+    await transaction(() async {
+      for (final pk in pks) {
+        await createDeleteLog(DeleteLogType.PlanEntry, pk);
+      }
+      await (delete(planEntries)..where((e) => e.planEntryPk.isIn(pks))).go();
+    });
   }
 
   Future<List<PlanEntry>> _entriesOf(String budgetPk) =>
