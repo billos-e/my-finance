@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/widgets/budgetHistoryPlannedLine.dart';
 import 'package:budget/widgets/lineGraph.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -20,7 +21,8 @@ class BudgetHistoryLineGraph extends StatelessWidget {
     this.lineColors,
     required this.dateRanges,
     required this.spots,
-    required this.horizontalLineAt,
+    required this.plannedPerPeriod,
+    this.extraCategoryPlannedPerPeriod = const {},
     required this.extraCategorySpots,
     required this.categoriesMapped,
     required this.loadAllEvenIfZero,
@@ -36,7 +38,11 @@ class BudgetHistoryLineGraph extends StatelessWidget {
   final List<DateTimeRange> dateRanges;
   final List<List<FlSpot>> spots;
   final Budget budget;
-  final double? horizontalLineAt;
+  // The prévu of each period, ordered like [dateRanges]; null draws none.
+  final List<double>? plannedPerPeriod;
+  // Each extra category's allocation per period, ordered like [dateRanges];
+  // null for a period without allocation.
+  final Map<String, List<double?>> extraCategoryPlannedPerPeriod;
   final Function(int?)? onTouchedIndex;
   final Map<String, List<FlSpot>> extraCategorySpots;
   final Map<String, TransactionCategory> categoriesMapped;
@@ -129,6 +135,16 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       }
     }
 
+    // A prévu line needs a point: fl_chart fails on a line of gaps only.
+    bool hasPoint(List<FlSpot> spots) => spots.any((s) => s.isNotNull());
+    final List<FlSpot>? plannedSpots = plannedPerPeriod == null
+        ? null
+        : plannedPeriodSpots(plannedPerPeriod!, filteredDateRanges.length);
+    final Map<String, List<FlSpot>> extraCategoryPlannedSpots = {
+      for (final entry in extraCategoryPlannedPerPeriod.entries)
+        entry.key: plannedPeriodSpots(entry.value, filteredDateRanges.length)
+    }..removeWhere((_, spots) => !hasPoint(spots));
+
     double minY = double.infinity;
     double maxY = double.negativeInfinity;
     for (List<FlSpot> spots in filteredSpotsFixedX) {
@@ -186,8 +202,19 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       originalDateRanges: dateRanges,
       spots: filteredSpotsFixedX,
       initialSpots: initialSpotsAll,
-      horizontalLineAt: horizontalLineAt,
-      maxY: forceMaxY ?? maxY,
+      plannedSpots:
+          plannedSpots != null && hasPoint(plannedSpots) ? plannedSpots : null,
+      extraCategoryPlannedSpots: extraCategoryPlannedSpots,
+      // Keep each shown period's prévu in view.
+      maxY: [
+        forceMaxY ?? maxY,
+        for (final spots in [
+          if (plannedSpots != null) plannedSpots,
+          ...extraCategoryPlannedSpots.values
+        ])
+          for (final spot in spots)
+            if (spot.isNotNull()) spot.y,
+      ].reduce(max),
       minY: minY,
       extraCategorySpots: extraCategorySpotsFilteredFixedX,
       categoriesMapped: categoriesMapped,
@@ -208,7 +235,8 @@ class _BudgetHistoryLineGraph extends StatefulWidget {
     required this.originalDateRanges,
     required this.spots,
     required this.initialSpots,
-    required this.horizontalLineAt,
+    required this.plannedSpots,
+    required this.extraCategoryPlannedSpots,
     required this.maxY,
     required this.minY,
     required this.extraCategorySpots,
@@ -224,7 +252,8 @@ class _BudgetHistoryLineGraph extends StatefulWidget {
   final List<List<FlSpot>> spots;
   final List<List<FlSpot>> initialSpots;
   final Budget budget;
-  final double? horizontalLineAt;
+  final List<FlSpot>? plannedSpots;
+  final Map<String, List<FlSpot>> extraCategoryPlannedSpots;
   final double maxY;
   final double minY;
   final Function(int?)? onTouchedIndex;
@@ -250,6 +279,18 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
       });
     });
   }
+
+  // A prévu line, rising from the bottom like the spending lines.
+  LineChartBarData plannedLine(List<FlSpot> spots, Color color) =>
+      plannedLineBar(
+        loaded
+            ? spots
+            : [
+                for (final spot in spots)
+                  spot.isNull() ? spot : FlSpot(spot.x, widget.minY)
+              ],
+        color,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -344,31 +385,15 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
           color:
               lightenPastel(widget.lineColors?[i] ?? widget.color, amount: 0.3),
         ),
-      if (widget.horizontalLineAt != null)
-        for (int i = 0; i < widget.spots.length; i++)
-          LineChartBarData(
-            isStrokeCapRound: false,
-            spots: loaded ? widget.spots[i] : widget.initialSpots[i],
-            isCurved: true,
-            preventCurveOverShooting: true,
-            barWidth: 0,
-            belowBarData: BarAreaData(
-              show: true,
-              applyCutOffY: true,
-              cutOffY: widget.horizontalLineAt ?? 0,
-              gradient: LinearGradient(
-                colors: [
-                  (widget.lineColors?[i] ?? widget.color).withOpacity(0.15),
-                  (widget.lineColors?[i] ?? widget.color).withOpacity(0.15),
-                  (widget.lineColors?[i] ?? widget.color).withOpacity(0.15),
-                ],
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-              ),
-            ),
-            dotData: FlDotData(show: false),
-            color: Colors.transparent,
-          ),
+      if (widget.plannedSpots != null)
+        plannedLine(widget.plannedSpots!,
+            dynamicPastel(context, widget.color, amount: 0.3).withOpacity(0.7)),
+      for (String categoryPk in widget.extraCategoryPlannedSpots.keys)
+        plannedLine(
+            widget.extraCategoryPlannedSpots[categoryPk]!,
+            lightenPastel(HexColor(widget.categoriesMapped[categoryPk]?.colour),
+                    amount: 0.3)
+                .withOpacity(0.8)),
       for (String categoryPk in widget.extraCategorySpots.keys)
         LineChartBarData(
           isStrokeCapRound: true,
@@ -449,6 +474,12 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
             getTouchedSpotIndicator:
                 (LineChartBarData barData, List<int> spotIndexes) {
               return spotIndexes.map((index) {
+                if (isPlannedLineBar(barData)) {
+                  return TouchedSpotIndicatorData(
+                    FlLine(color: Colors.transparent, strokeWidth: 0),
+                    FlDotData(show: false),
+                  );
+                }
                 return TouchedSpotIndicatorData(
                   FlLine(
                     color: (widget.extraCategorySpots.keys.length <= 0
@@ -503,8 +534,8 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                 return lineBarsSpot.asMap().entries.map((entry) {
                   LineBarSpot lineBarSpot = entry.value;
                   int index = entry.key;
-                  // hide touch data for the overage line
-                  if (lineBarSpot.bar.color == Colors.transparent) {
+                  // hide touch data for the prévu line
+                  if (isPlannedLineBar(lineBarSpot.bar)) {
                     return null;
                   }
                   DateTimeRange? dateRange;
@@ -718,16 +749,6 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                 color: dynamicPastel(context, widget.color, amount: 0.3)
                     .withOpacity(0.4),
               ),
-              ...(widget.horizontalLineAt == null
-                  ? []
-                  : [
-                      HorizontalLine(
-                        y: widget.horizontalLineAt!,
-                        color: dynamicPastel(context, widget.color, amount: 0.3)
-                            .withOpacity(0.7),
-                        dashArray: [2, 2],
-                      ),
-                    ])
             ],
           ),
           gridData: FlGridData(

@@ -51,6 +51,7 @@ import 'package:budget/struct/budgetPlan.dart';
 import 'package:budget/widgets/planChangeScopePopup.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
 import 'package:budget/widgets/planLockMessages.dart';
+import 'package:budget/widgets/pastPeriodEditNote.dart';
 
 class AddBudgetPage extends StatefulWidget {
   AddBudgetPage({
@@ -737,6 +738,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
           ColumnSliver(
             centered: true,
             children: [
+              if (editsPlan) PastPeriodEditNote(period: editedPeriod),
               Padding(
                 padding: EdgeInsetsDirectional.symmetric(
                     horizontal: 13 + getHorizontalPaddingConstrained(context)),

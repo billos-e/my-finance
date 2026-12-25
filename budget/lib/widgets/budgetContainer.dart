@@ -385,6 +385,7 @@ class BudgetContainer extends StatelessWidget {
                       context,
                       AddBudgetPage(
                         budget: budget,
+                        period: budgetRange,
                         routesToPopAfterDelete: RoutesToPopAfterDelete.One,
                       ),
                     );
