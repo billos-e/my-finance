@@ -275,9 +275,14 @@ void main() {
       await db.removeAllocation(budget, 'transport', month(2026, 2));
       await db.stopAllocation(budget, 'transport', month(2026, 6));
 
-      final limits = await db.getAllCategorySpendingLimitsInBudget('courses');
-      expect(limits.single.amount, 15000);
-      expect(await allocation(budget, 'transport', month(2026, 2)), 15000);
+      // Periods before the changes still resolve to the base limit.
+      for (final m in [1, 2, 3]) {
+        final earlier =
+            await db.getAllocation(budget, 'transport', month(2026, m));
+        expect(earlier!.amount, 15000);
+        expect(earlier.origin, PlanOrigin.base);
+      }
+      expect(await allocation(budget, 'transport', month(2026, 5)), 18000);
       expect(
           await db.getAllocation(budget, 'transport', month(2026, 6)), isNull);
     });
@@ -293,14 +298,16 @@ void main() {
 
       await db.setAllocation(
           budget, 'transport', range, 12000, PlanChangeScope.thisPeriodOnly);
+      final set = await db.getAllocation(budget, 'transport', range);
+      expect(set!.amount, 12000);
+      expect(set.origin, PlanOrigin.base);
+
+      // Whatever the scope, the same single limit changes.
       await db.setAllocation(
-          budget, 'transport', range, 0, PlanChangeScope.thisPeriodOnly);
-      expect(await allocation(budget, 'transport', range), 0);
-      expect(
-          (await db.getAllCategorySpendingLimitsInBudget('courses'))
-              .single
-              .amount,
-          0);
+          budget, 'transport', range, 0, PlanChangeScope.fromThisPeriodOn);
+      final zero = await db.getAllocation(budget, 'transport', range);
+      expect(zero!.amount, 0);
+      expect(zero.origin, PlanOrigin.base);
 
       await db.removeAllocation(budget, 'transport', range);
       expect(await db.getAllocation(budget, 'transport', range), isNull);
