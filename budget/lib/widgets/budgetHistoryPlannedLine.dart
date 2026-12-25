@@ -7,14 +7,17 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 /// The prévu line's spots: one per shown period, the oldest at x = 0, as the
-/// chart's spending spots. [plannedPerPeriod] is ordered like the chart's
-/// date ranges, newest first; the chart shows the [shownPeriods] newest.
+/// chart's spending spots, and a gap for a period without prévu.
+/// [plannedPerPeriod] is ordered like the chart's date ranges, newest first;
+/// the chart shows the [shownPeriods] newest.
 List<FlSpot> plannedPeriodSpots(
-    List<double> plannedPerPeriod, int shownPeriods) {
+    List<double?> plannedPerPeriod, int shownPeriods) {
   final count = min(shownPeriods, plannedPerPeriod.length);
   return [
     for (int x = 0; x < count; x++)
-      FlSpot(x.toDouble(), plannedPerPeriod[count - 1 - x])
+      plannedPerPeriod[count - 1 - x] == null
+          ? FlSpot.nullSpot
+          : FlSpot(x.toDouble(), plannedPerPeriod[count - 1 - x]!)
   ];
 }
 

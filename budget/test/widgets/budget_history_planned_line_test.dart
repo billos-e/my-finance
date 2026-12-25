@@ -22,4 +22,11 @@ void main() {
       FlSpot(1, 120000),
     ]);
   });
+
+  test('a gap for a period without prévu', () {
+    final spots = plannedPeriodSpots(const [5000.0, null, 4000.0], 3);
+    expect(spots.first, const FlSpot(0, 4000));
+    expect(spots[1].isNull(), isTrue);
+    expect(spots.last, const FlSpot(2, 5000));
+  });
 }

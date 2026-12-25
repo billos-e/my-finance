@@ -22,6 +22,7 @@ class BudgetHistoryLineGraph extends StatelessWidget {
     required this.dateRanges,
     required this.spots,
     required this.plannedPerPeriod,
+    this.extraCategoryPlannedPerPeriod = const {},
     required this.extraCategorySpots,
     required this.categoriesMapped,
     required this.loadAllEvenIfZero,
@@ -39,6 +40,9 @@ class BudgetHistoryLineGraph extends StatelessWidget {
   final Budget budget;
   // The prévu of each period, ordered like [dateRanges]; null draws none.
   final List<double>? plannedPerPeriod;
+  // Each extra category's allocation per period, ordered like [dateRanges];
+  // null for a period without allocation.
+  final Map<String, List<double?>> extraCategoryPlannedPerPeriod;
   final Function(int?)? onTouchedIndex;
   final Map<String, List<FlSpot>> extraCategorySpots;
   final Map<String, TransactionCategory> categoriesMapped;
@@ -134,6 +138,10 @@ class BudgetHistoryLineGraph extends StatelessWidget {
     final List<FlSpot>? plannedSpots = plannedPerPeriod == null
         ? null
         : plannedPeriodSpots(plannedPerPeriod!, filteredDateRanges.length);
+    final Map<String, List<FlSpot>> extraCategoryPlannedSpots = {
+      for (final entry in extraCategoryPlannedPerPeriod.entries)
+        entry.key: plannedPeriodSpots(entry.value, filteredDateRanges.length)
+    };
 
     double minY = double.infinity;
     double maxY = double.negativeInfinity;
@@ -193,10 +201,16 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       spots: filteredSpotsFixedX,
       initialSpots: initialSpotsAll,
       plannedSpots: plannedSpots,
+      extraCategoryPlannedSpots: extraCategoryPlannedSpots,
       // Keep each shown period's prévu in view.
       maxY: [
         forceMaxY ?? maxY,
-        ...?plannedSpots?.map((spot) => spot.y),
+        for (final spots in [
+          if (plannedSpots != null) plannedSpots,
+          ...extraCategoryPlannedSpots.values
+        ])
+          for (final spot in spots)
+            if (spot.isNotNull()) spot.y,
       ].reduce(max),
       minY: minY,
       extraCategorySpots: extraCategorySpotsFilteredFixedX,
@@ -219,6 +233,7 @@ class _BudgetHistoryLineGraph extends StatefulWidget {
     required this.spots,
     required this.initialSpots,
     required this.plannedSpots,
+    required this.extraCategoryPlannedSpots,
     required this.maxY,
     required this.minY,
     required this.extraCategorySpots,
@@ -235,6 +250,7 @@ class _BudgetHistoryLineGraph extends StatefulWidget {
   final List<List<FlSpot>> initialSpots;
   final Budget budget;
   final List<FlSpot>? plannedSpots;
+  final Map<String, List<FlSpot>> extraCategoryPlannedSpots;
   final double maxY;
   final double minY;
   final Function(int?)? onTouchedIndex;
@@ -260,6 +276,18 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
       });
     });
   }
+
+  // A prévu line, rising from the bottom like the spending lines.
+  LineChartBarData plannedLine(List<FlSpot> spots, Color color) =>
+      plannedLineBar(
+        loaded
+            ? spots
+            : [
+                for (final spot in spots)
+                  spot.isNull() ? spot : FlSpot(spot.x, widget.minY)
+              ],
+        color,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -355,15 +383,14 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
               lightenPastel(widget.lineColors?[i] ?? widget.color, amount: 0.3),
         ),
       if (widget.plannedSpots != null)
-        plannedLineBar(
-          loaded
-              ? widget.plannedSpots!
-              : [
-                  for (final spot in widget.plannedSpots!)
-                    FlSpot(spot.x, widget.minY)
-                ],
-          dynamicPastel(context, widget.color, amount: 0.3).withOpacity(0.7),
-        ),
+        plannedLine(widget.plannedSpots!,
+            dynamicPastel(context, widget.color, amount: 0.3).withOpacity(0.7)),
+      for (String categoryPk in widget.extraCategoryPlannedSpots.keys)
+        plannedLine(
+            widget.extraCategoryPlannedSpots[categoryPk]!,
+            lightenPastel(HexColor(widget.categoriesMapped[categoryPk]?.colour),
+                    amount: 0.3)
+                .withOpacity(0.8)),
       for (String categoryPk in widget.extraCategorySpots.keys)
         LineChartBarData(
           isStrokeCapRound: true,

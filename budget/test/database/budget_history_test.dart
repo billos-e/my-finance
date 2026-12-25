@@ -172,6 +172,59 @@ void main() {
     expect((await breakdown(budget, may))['transport']!.planned, 20000);
   });
 
+  test('each watched category has its own allocation per period', () async {
+    final budget = await createBudget(startDate: DateTime(2026, 1, 15));
+    final periods = periodsAt(budget, [
+      DateTime(2026, 5, 1), // 15 April – 14 May
+      DateTime(2026, 4, 10), // 15 March – 14 April
+      DateTime(2026, 3, 1), // 15 February – 14 March
+    ]);
+    await db.setAllocation(budget, 'nourriture', periods[2], 10000,
+        PlanChangeScope.fromThisPeriodOn);
+    await db.setAllocation(budget, 'nourriture', periods[1], 12000,
+        PlanChangeScope.thisPeriodOnly);
+    await db.setAllocation(
+        budget, 'transport', periods[0], 5000, PlanChangeScope.thisPeriodOnly);
+
+    final planned = db.watchPlannedAllocationsPerPeriod(
+      budgetPk: budget.budgetPk,
+      categoryPks: ['nourriture', 'transport'],
+      periods: periods,
+      allWallets: allWallets,
+    );
+
+    expect(await planned.first, {
+      'nourriture': [10000, 12000, 10000],
+      'transport': [5000, null, null],
+    });
+  });
+
+  test('watched allocations per period follow a correction', () async {
+    final budget = await createBudget();
+    final periods =
+        periodsAt(budget, [DateTime(2026, 2, 5), DateTime(2026, 1, 5)]);
+    await db.setAllocation(budget, 'nourriture', periods[1], 10000,
+        PlanChangeScope.fromThisPeriodOn);
+    final planned = db.watchPlannedAllocationsPerPeriod(
+      budgetPk: budget.budgetPk,
+      categoryPks: ['nourriture'],
+      periods: periods,
+      allWallets: allWallets,
+    );
+    final values = <Map<String, List<double?>>>[];
+    final subscription = planned.listen(values.add);
+    await pumpEventQueue();
+
+    await db.setAllocation(
+        budget, 'nourriture', periods[1], 9000, PlanChangeScope.thisPeriodOnly);
+    await pumpEventQueue();
+    await subscription.cancel();
+
+    expect(values.last, {
+      'nourriture': [10000, 9000]
+    });
+  });
+
   test('a monthly budget starting on the 15th: each period its own prévu',
       () async {
     final budget = await createBudget(startDate: DateTime(2026, 1, 15));

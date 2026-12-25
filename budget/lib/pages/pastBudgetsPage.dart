@@ -38,6 +38,7 @@ import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
 import 'package:budget/database/budgetHistoryPlan.dart';
 import 'package:budget/database/budgetPlanStore.dart';
+import 'package:budget/struct/streamHelpers.dart';
 
 class PastBudgetsPage extends StatelessWidget {
   const PastBudgetsPage({super.key, required String this.budgetPk});
@@ -73,9 +74,15 @@ class _PastBudgetsPageContent extends StatefulWidget {
 }
 
 class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
-  Stream<List<double?>>? mergedStreamsBudgetTotal;
+  // Each period's réalisé, with the periods and the watched categories'
+  // allocations they were read for, so the chart's prévus stay in step.
+  Stream<
+      ({
+        List<DateTimeRange> periods,
+        List<double?> totals,
+        Map<String, List<double?>> categoriesPlanned,
+      })>? mergedStreamsBudgetTotal;
   Stream<List<double?>>? mergedStreamsCategoriesTotal;
-  List<DateTimeRange> dateTimeRanges = [];
   int amountLoaded = 8;
   bool amountLoadedPressedOnce = false;
   late List<String> selectedCategoryFks =
@@ -115,7 +122,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
   }
 
   void loadLines(amountLoaded) async {
-    dateTimeRanges = [];
+    List<DateTimeRange> dateTimeRanges = [];
     List<Stream<double?>> watchedBudgetTotals = [];
     List<Stream<double?>> watchedCategoryTotals = [];
     for (int index = 0; index < amountLoaded; index++) {
@@ -166,8 +173,23 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
       }
     }
 
+    final Stream<Map<String, List<double?>>> categoriesPlanned =
+        database.watchPlannedAllocationsPerPeriod(
+      budgetPk: widget.budget.budgetPk,
+      categoryPks: [...selectedCategoryFks],
+      periods: dateTimeRanges,
+      allWallets: Provider.of<AllWallets>(context, listen: false),
+    );
     setState(() {
-      mergedStreamsBudgetTotal = StreamZip(watchedBudgetTotals);
+      mergedStreamsBudgetTotal = combineLatest(
+        StreamZip(watchedBudgetTotals),
+        categoriesPlanned,
+        (List<double?> totals, Map<String, List<double?>> planned) => (
+          periods: dateTimeRanges,
+          totals: totals,
+          categoriesPlanned: planned,
+        ),
+      );
       mergedStreamsCategoriesTotal = StreamZip(watchedCategoryTotals);
     });
     // mergedStreams.listen(
@@ -271,13 +293,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
                     amount: 0.92)
                 : Theme.of(context).colorScheme.background;
-    // Each period's prévu, ordered like dateTimeRanges.
-    List<double> plannedPerPeriod = plannedGlobalAmountsPerPeriod(
-      plans: Provider.of<BudgetPlans>(context),
-      budget: widget.budget,
-      periods: dateTimeRanges,
-      allWallets: Provider.of<AllWallets>(context),
-    );
+    BudgetPlans plans = Provider.of<BudgetPlans>(context);
 
     return PageFramework(
       backgroundColor: pageBackgroundColor,
@@ -354,40 +370,50 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                             stream: database.watchAllCategoriesMapped(),
                             builder: (context, snapshotCategoriesMapped) {
                               if (snapshotCategoriesMapped.hasData) {
-                                return StreamBuilder<List<double?>>(
+                                return StreamBuilder(
                                   stream: mergedStreamsBudgetTotal,
-                                  builder: (context, snapshot) {
-                                    if (snapshot.hasData) {
+                                  builder: (context, snapshotHistory) {
+                                    if (snapshotHistory.hasData) {
+                                      final history = snapshotHistory.data!;
+                                      final totals = history.totals;
+                                      // Each period's prévu, for the
+                                      // periods of these totals.
+                                      final List<double> plannedPerPeriod =
+                                          plannedGlobalAmountsPerPeriod(
+                                        plans: plans,
+                                        budget: widget.budget,
+                                        periods: history.periods,
+                                        allWallets:
+                                            Provider.of<AllWallets>(context),
+                                      );
                                       double maxY = 0.1;
                                       double minY = -0.00000000000001;
                                       List<FlSpot> spots = [];
 
-                                      for (int i = snapshot.data!.length - 1;
+                                      for (int i = totals.length - 1;
                                           i >= 0;
                                           i--) {
-                                        if ((snapshot.data![i] ?? 0) *
+                                        if ((totals[i] ?? 0) *
                                                 determineBudgetPolarity(
                                                     widget.budget) <
                                             minY) {
-                                          minY = (snapshot.data![i] ?? 0) *
+                                          minY = (totals[i] ?? 0) *
                                               determineBudgetPolarity(
                                                   widget.budget);
                                         }
-                                        if ((snapshot.data![i] ?? 0) *
+                                        if ((totals[i] ?? 0) *
                                                 determineBudgetPolarity(
                                                     widget.budget) >
                                             maxY) {
-                                          maxY = (snapshot.data![i] ?? 0) *
+                                          maxY = (totals[i] ?? 0) *
                                               determineBudgetPolarity(
                                                   widget.budget);
                                         }
                                         spots.add(FlSpot(
-                                          snapshot.data!.length -
-                                              1 -
-                                              i.toDouble(),
-                                          (snapshot.data![i] ?? 0).abs() == 0
+                                          totals.length - 1 - i.toDouble(),
+                                          (totals[i] ?? 0).abs() == 0
                                               ? 0.00000000001
-                                              : (snapshot.data![i] ?? 0) *
+                                              : (totals[i] ?? 0) *
                                                   determineBudgetPolarity(
                                                       widget.budget),
                                         ));
@@ -486,14 +512,29 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                               amountLight: 0.4,
                                               amountDark: 0.2,
                                             ),
-                                            dateRanges: dateTimeRanges,
+                                            dateRanges: history.periods,
                                             spots: [spots],
                                             // On the categories' scale, the
-                                            // montant global is out of view.
+                                            // montant global is out of view:
+                                            // their allocations are drawn.
                                             plannedPerPeriod:
-                                                selectedCategoryFks.isEmpty
+                                                categorySpentPoints.isEmpty
                                                     ? plannedPerPeriod
                                                     : null,
+                                            extraCategoryPlannedPerPeriod:
+                                                categorySpentPoints.isEmpty
+                                                    ? const {}
+                                                    : {
+                                                        for (final categoryPk
+                                                            in categorySpentPoints
+                                                                .keys)
+                                                          if (history.categoriesPlanned[
+                                                                  categoryPk] !=
+                                                              null)
+                                                            categoryPk: history
+                                                                    .categoriesPlanned[
+                                                                categoryPk]!,
+                                                      },
                                             budget: widget.budget,
                                             extraCategorySpots:
                                                 categorySpentPoints,
@@ -601,13 +642,14 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                   ? SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsetsDirectional.only(bottom: 10),
-                        child: StreamBuilder<List<double?>>(
+                        child: StreamBuilder(
                             stream: mergedStreamsBudgetTotal,
                             builder:
                                 (context, snapshotMergedStreamsBudgetTotal) {
                               int totalNonZeroPeriods = 0;
                               for (double? periodTotal
-                                  in (snapshotMergedStreamsBudgetTotal.data ??
+                                  in (snapshotMergedStreamsBudgetTotal
+                                          .data?.totals ??
                                       [])) {
                                 if (periodTotal != null && periodTotal != 0) {
                                   totalNonZeroPeriods++;
