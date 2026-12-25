@@ -2,8 +2,11 @@
 // (GLOSSARY.md): read the prévu of a period, write a change with its scope.
 // Resolution itself lives in struct/budgetPlan.dart.
 
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetPeriod.dart';
+import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/budgetPlan.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -62,7 +65,200 @@ extension BudgetPlanStore on FinanceDatabase {
           double amount, PlanChangeScope scope) =>
       _setPlannedAmount(budget.budgetPk, null, period, amount, scope);
 
-  // A category allocation (ticket #9) is the same with a category.
+  /// The allocation of [categoryPk] in [budget] for [period], null when the
+  /// category has none.
+  Future<PeriodAllocation?> getAllocation(
+          Budget budget, String categoryPk, DateTimeRange period) async =>
+      (await _allocationsOf(budget, period))[categoryPk];
+
+  /// The allocations of the budget [budgetPk] for [period], by category,
+  /// updated on each change of the budget, its plan, its base limits or the
+  /// categories. Empty when the budget does not exist.
+  Stream<Map<String, PeriodAllocation>> watchAllocations(
+          String budgetPk, DateTimeRange period) =>
+      _watchPlanTables(() async {
+        final budget = await (select(budgets)
+              ..where((b) => b.budgetPk.equals(budgetPk)))
+            .getSingleOrNull();
+        return budget == null
+            ? <String, PeriodAllocation>{}
+            : await _allocationsOf(budget, period);
+      });
+
+  /// Sets the allocation of [categoryPk] in [budget] to [amount] (a
+  /// percentage in percent mode, zero included) for [period] only, or from
+  /// [period] on. A budget without plan (see [budgetUsesPlan]) keeps Cashew's
+  /// single limit, in the currency of [walletFk].
+  Future<void> setAllocation(Budget budget, String categoryPk,
+      DateTimeRange period, double amount, PlanChangeScope scope,
+      {String? walletFk}) {
+    if (!budgetUsesPlan(budget)) {
+      return _setBaseLimit(
+          budget, categoryPk, amount, walletFk ?? budget.walletFk);
+    }
+    return _setPlannedAmount(
+        budget.budgetPk, categoryPk, period, amount, scope);
+  }
+
+  /// Removes the ponctuelle of [categoryPk] in [period], bringing back the
+  /// récurrente of the period, if any. A budget without plan loses its limit.
+  Future<void> removeAllocation(
+      Budget budget, String categoryPk, DateTimeRange period) async {
+    if (!budgetUsesPlan(budget)) return _deleteBaseLimit(budget, categoryPk);
+    await _deleteEntries((await _entriesOf(budget.budgetPk)).where((e) =>
+        e.categoryFk == categoryPk &&
+        e.kind == PlanEntryKind.oneOff &&
+        isInPeriod(_range(period), e.date)));
+  }
+
+  /// Leaves [categoryPk] without allocation from [period] on. A budget
+  /// without plan loses its limit.
+  Future<void> stopAllocation(
+      Budget budget, String categoryPk, DateTimeRange period) {
+    if (!budgetUsesPlan(budget)) return _deleteBaseLimit(budget, categoryPk);
+    return _setPlannedAmount(budget.budgetPk, categoryPk, period, null,
+        PlanChangeScope.fromThisPeriodOn);
+  }
+
+  /// [rows] with, for each category, its allocation of the budget [budgetPk]
+  /// for [period] in place of Cashew's limit: a limit holding the allocation
+  /// as an amount in the currency of its `walletFk`, or null without
+  /// allocation. Read-only: never write such a limit back.
+  Stream<List<CategoryWithTotal>> withPeriodAllocations(
+          Stream<List<CategoryWithTotal>> rows,
+          String budgetPk,
+          DateTimeRange period) =>
+      _combineLatest(
+        rows,
+        watchAllocations(budgetPk, period),
+        (List<CategoryWithTotal> rows,
+                Map<String, PeriodAllocation> allocations) =>
+            [
+          for (final row in rows)
+            CategoryWithTotal(
+              category: row.category,
+              total: row.total,
+              transactionCount: row.transactionCount,
+              categoryBudgetLimit:
+                  _asLimit(budgetPk, allocations[row.category.categoryPk]),
+            )
+        ],
+      );
+
+  /// The sum of the allocations of [budgetPk] for [period]: of the main
+  /// categories, or of the subcategories of [mainCategoryPk]. In amounts in
+  /// the primary currency, or in planned percentages when [inAmounts] is
+  /// false.
+  Stream<double> watchTotalOfAllocations({
+    required AllWallets allWallets,
+    required String budgetPk,
+    required DateTimeRange period,
+    String? mainCategoryPk,
+    required List<String>? categoryPks,
+    required List<String>? categoryPksExclude,
+    required bool inAmounts,
+  }) =>
+      watchAllocations(budgetPk, period).map((allocations) => allocations.values
+          .where((a) =>
+              a.mainCategoryPk == mainCategoryPk &&
+              isInCategoryCheck(a.categoryPk, categoryPks, categoryPksExclude))
+          .fold<double>(
+              0,
+              (sum, a) =>
+                  sum +
+                  (inAmounts
+                      ? a.amount *
+                          amountRatioToPrimaryCurrencyGivenPk(
+                              allWallets, a.walletFk)
+                      : a.percent ?? 0)));
+
+  Future<Map<String, PeriodAllocation>> _allocationsOf(
+      Budget budget, DateTimeRange period) async {
+    final usesPlan = budgetUsesPlan(budget);
+    final entries =
+        usesPlan ? await _entriesOf(budget.budgetPk) : <PlanEntry>[];
+    final limits = await getAllCategorySpendingLimitsInBudget(budget.budgetPk);
+    final allocated = {
+      ...limits.map((l) => l.categoryFk),
+      ...entries.map((e) => e.categoryFk).whereType<String>(),
+    };
+    final facts = <String, CategoryPlanFacts>{};
+    for (final category in await (select(categories)
+          ..where((c) => c.categoryPk.isIn(allocated)))
+        .get()) {
+      final pk = category.categoryPk;
+      final limit = limits.where((l) => l.categoryFk == pk).firstOrNull;
+      facts[pk] = (
+        mainCategoryPk: category.mainCategoryPk,
+        base: limit == null
+            ? null
+            : (amount: limit.amount, walletFk: limit.walletFk),
+        entries: entries.where((e) => e.categoryFk == pk).map(_facts),
+      );
+    }
+    return resolveAllocations(
+      categories: facts,
+      period: _range(period),
+      globalAmount: BudgetPlans(entries).globalAmount(budget, period),
+      budgetWalletFk: budget.walletFk,
+      inPercent: !budget.isAbsoluteSpendingLimit,
+    );
+  }
+
+  // Cashew's single limit, for a budget without plan.
+  Future<void> _setBaseLimit(
+      Budget budget, String categoryPk, double amount, String walletFk) async {
+    final current = await _baseLimitOf(budget, categoryPk);
+    await createOrUpdateCategoryLimit(
+      insert: current == null,
+      CategoryBudgetLimit(
+        categoryLimitPk: current?.categoryLimitPk ?? "-1",
+        categoryFk: categoryPk,
+        budgetFk: budget.budgetPk,
+        amount: amount,
+        walletFk: walletFk,
+      ),
+    );
+  }
+
+  Future<void> _deleteBaseLimit(Budget budget, String categoryPk) async {
+    final current = await _baseLimitOf(budget, categoryPk);
+    if (current != null)
+      await deleteCategoryBudgetLimit(current.categoryLimitPk);
+  }
+
+  Future<CategoryBudgetLimit?> _baseLimitOf(
+          Budget budget, String categoryPk) async =>
+      (await getAllCategorySpendingLimitsInBudget(budget.budgetPk))
+          .where((l) => l.categoryFk == categoryPk)
+          .firstOrNull;
+
+  // Emits [read] now and again after each write to a table the plan reads.
+  // Each listener gets its own reads, as with drift's watched queries.
+  Stream<T> _watchPlanTables<T>(Future<T> Function() read) =>
+      Stream.multi((controller) {
+        var cancelled = false;
+        var pending = Future<void>.value();
+        // Reads one after the other, so the last value emitted is the latest.
+        void refresh() => pending = pending.then((_) async {
+              try {
+                final value = await read();
+                if (!cancelled) controller.add(value);
+              } catch (e, s) {
+                if (!cancelled) controller.addError(e, s);
+              }
+            });
+        final updates = tableUpdates(TableUpdateQuery.onAllTables(
+                [budgets, categories, categoryBudgetLimits, planEntries]))
+            .listen((_) => refresh());
+        refresh();
+        controller.onCancel = () {
+          cancelled = true;
+          return updates.cancel();
+        };
+      });
+
+  // A category allocation is the same with a category; a null amount stops it.
   Future<void> _setPlannedAmount(String budgetPk, String? categoryPk,
       DateTimeRange period, double? amount, PlanChangeScope scope) {
     final start = calendarDay(period.start);
@@ -181,3 +377,47 @@ DateTimeRange _periodOf(Budget budget, DateTime date) {
   );
   return DateTimeRange(start: period.start, end: period.end);
 }
+
+CategoryBudgetLimit? _asLimit(String budgetPk, PeriodAllocation? allocation) =>
+    allocation == null
+        ? null
+        : CategoryBudgetLimit(
+            categoryLimitPk: '',
+            categoryFk: allocation.categoryPk,
+            budgetFk: budgetPk,
+            amount: allocation.amount,
+            walletFk: allocation.walletFk,
+          );
+
+// Emits [combine] of the latest values of [a] and [b] once both have one.
+Stream<R> _combineLatest<A, B, R>(
+        Stream<A> a, Stream<B> b, R Function(A, B) combine) =>
+    Stream.multi((controller) {
+      late A lastA;
+      late B lastB;
+      var hasA = false, hasB = false;
+      void emit() {
+        if (hasA && hasB) controller.add(combine(lastA, lastB));
+      }
+
+      final subA = a.listen((value) {
+        lastA = value;
+        hasA = true;
+        emit();
+      }, onError: controller.addError);
+      final subB = b.listen((value) {
+        lastB = value;
+        hasB = true;
+        emit();
+      }, onError: controller.addError);
+      controller
+        ..onPause = () {
+          subA.pause();
+          subB.pause();
+        }
+        ..onResume = () {
+          subA.resume();
+          subB.resume();
+        }
+        ..onCancel = () => Future.wait([subA.cancel(), subB.cancel()]);
+    });

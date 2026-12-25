@@ -399,7 +399,8 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
         slivers: [
           StreamBuilder<List<CategoryWithTotal>>(
               stream: database.watchAllCategoryLimitsInBudgetWithCategory(
-                  widget.budget.budgetPk),
+                  widget.budget.budgetPk,
+                  period: budgetRange),
               builder: (context, allCategoryLimitsSnap) {
                 return StreamBuilder<List<CategoryWithTotal>>(
                   stream: database
@@ -504,8 +505,8 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                               enterCategoryLimitPopup(
                                 context,
                                 category,
-                                categoryBudgetLimit,
                                 widget.budget.budgetPk,
+                                budgetRange,
                                 (p0) => null,
                                 widget.budget.isAbsoluteSpendingLimit,
                               );

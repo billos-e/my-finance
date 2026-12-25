@@ -905,6 +905,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                                 return SizedBox.shrink();
                               return EditBudgetLimitsPage(
                                 budget: budget,
+                                period: editedPeriod,
                                 currentIsAbsoluteSpendingLimit:
                                     snapshot.data!.isAbsoluteSpendingLimit,
                               );

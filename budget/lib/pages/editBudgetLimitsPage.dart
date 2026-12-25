@@ -46,10 +46,10 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = periodGlobalAmountToPrimaryCurrency(
-        context,
-        widget.budget,
-        widget.period ?? getBudgetDate(widget.budget, DateTime.now()));
+    DateTimeRange period =
+        widget.period ?? getBudgetDate(widget.budget, DateTime.now());
+    double budgetAmount =
+        periodGlobalAmountToPrimaryCurrency(context, widget.budget, period);
 
     return PageFramework(
       dragDownToDismiss: true,
@@ -101,6 +101,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           categoryFks: widget.budget.categoryFks,
           categoryFksExclude: widget.budget.categoryFksExclude,
           budgetPk: widget.budget.budgetPk,
+          period: period,
           budgetLimit: budgetAmount,
           showAddCategoryButton: (widget.budget.categoryFks == null ||
               widget.budget.categoryFks?.isEmpty == true),

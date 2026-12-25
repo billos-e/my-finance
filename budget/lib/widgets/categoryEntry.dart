@@ -82,13 +82,13 @@ class CategoryEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget component;
 
+    // The limit is the allocation of the period, percentages already
+    // converted (see withPeriodAllocations in budgetPlanStore.dart).
     double categoryLimitAmount = categoryBudgetLimit == null
         ? 0
-        : isAbsoluteSpendingLimit
-            ? categoryBudgetLimitToPrimaryCurrency(
-                Provider.of<AllWallets>(context, listen: true),
-                categoryBudgetLimit!)
-            : categoryBudgetLimit!.amount;
+        : categoryBudgetLimitToPrimaryCurrency(
+            Provider.of<AllWallets>(context, listen: true),
+            categoryBudgetLimit!);
 
     List<CategoryWithTotal> subCategoriesWithTotal =
         subcategoriesWithTotalMap?[category.categoryPk] ?? [];
@@ -109,28 +109,16 @@ class CategoryEntry extends StatelessWidget {
     if (categoryBudgetLimit == null) {
       percentSpent = percentSpentWithCategoryLimit;
     } else {
-      double ratio;
-      if (isAbsoluteSpendingLimit) {
-        ratio = (categorySpent / categoryLimitAmount).abs();
-      } else {
-        double adjustedCategoryLimit = categoryLimitAmount / 100 * budgetLimit;
-        ratio = (categorySpent / adjustedCategoryLimit).abs();
-      }
+      double ratio = (categorySpent / categoryLimitAmount).abs();
       percentSpent = clampDouble(ratio, 0, 1);
     }
     percentSpent = removeNaNAndInfinity(percentSpent);
 
     double amountSpent = categorySpent.abs();
-    double spendingLimit = categoryBudgetLimit == null
-        ? 0
-        : isAbsoluteSpendingLimit
-            ? categoryLimitAmount
-            : categoryLimitAmount / 100 * budgetLimit;
+    double spendingLimit = categoryLimitAmount;
     bool isOverspent = categoryBudgetLimit == null
         ? false
-        : isAbsoluteSpendingLimit
-            ? categorySpent.abs() > categoryLimitAmount
-            : categorySpent.abs() > (categoryLimitAmount / 100 * budgetLimit);
+        : categorySpent.abs() > categoryLimitAmount;
     component = Padding(
       padding: EdgeInsetsDirectional.symmetric(
         horizontal: isSubcategory == false
@@ -377,9 +365,7 @@ class CategoryEntry extends StatelessWidget {
                         isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
                         budgetLimit: categoryBudgetLimit == null
                             ? budgetLimit
-                            : isAbsoluteSpendingLimit
-                                ? categoryLimitAmount
-                                : categoryLimitAmount * budgetLimit / 100,
+                            : categoryLimitAmount,
                         categoryBudgetLimit:
                             subcategoryWithTotal.categoryBudgetLimit,
                         category: subcategoryWithTotal.category,

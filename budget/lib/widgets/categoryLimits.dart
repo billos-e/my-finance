@@ -19,6 +19,10 @@ import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/database/budgetPlanStore.dart';
+import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/widgets/allocationActions.dart';
+import 'package:budget/widgets/planChangeScopePopup.dart';
 
 import 'package:budget/pages/addButton.dart';
 import 'sliverStickyLabelDivider.dart';
@@ -33,6 +37,7 @@ class CategoryLimits extends StatefulWidget {
     required this.categoryFksExclude,
     required this.showAddCategoryButton,
     required this.isAbsoluteSpendingLimit,
+    required this.period,
     super.key,
   });
   final bool isIncomeBudget;
@@ -42,6 +47,8 @@ class CategoryLimits extends StatefulWidget {
   final double budgetLimit;
   final bool showAddCategoryButton;
   final bool isAbsoluteSpendingLimit;
+  // The period whose allocations are shown and edited.
+  final DateTimeRange period;
 
   @override
   State<CategoryLimits> createState() => _CategoryLimitsState();
@@ -66,6 +73,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                     database.watchTotalOfCategoryLimitsInBudgetWithCategories(
                   allWallets: Provider.of<AllWallets>(context),
                   budgetPk: widget.budgetPk,
+                  period: widget.period,
                   categoryPks: widget.categoryFks,
                   categoryPksExclude: widget.categoryFksExclude,
                   isAbsoluteSpendingLimit: widget.isAbsoluteSpendingLimit,
@@ -147,18 +155,19 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                   for (TransactionCategory category in snapshot.data!)
                     database.isInCategoryCheck(category.categoryPk,
                             widget.categoryFks, widget.categoryFksExclude)
-                        ? StreamBuilder<CategoryBudgetLimit?>(
+                        ? StreamBuilder<PeriodAllocation?>(
                             stream: database
-                                .getCategoryLimit(
-                                    widget.budgetPk, category.categoryPk)
+                                .getCategoryLimit(widget.budgetPk,
+                                    category.categoryPk, widget.period)
                                 .$1,
                             builder: (context, snapshot) {
                               return CategoryLimitEntry(
                                 category: category,
                                 key: ValueKey(category.categoryPk),
                                 budgetLimit: widget.budgetLimit,
-                                categoryLimit: snapshot.data,
+                                allocation: snapshot.data,
                                 budgetPk: widget.budgetPk,
+                                period: widget.period,
                                 categoryFks: widget.categoryFks,
                                 categoryFksExclude: widget.categoryFksExclude,
                                 isAbsoluteSpendingLimit:
@@ -203,8 +212,9 @@ class CategoryLimitEntry extends StatelessWidget {
   const CategoryLimitEntry({
     required this.category,
     required this.budgetLimit,
-    required this.categoryLimit,
+    required this.allocation,
     required this.budgetPk,
+    required this.period,
     required this.categoryFks,
     required this.categoryFksExclude,
     required this.isAbsoluteSpendingLimit,
@@ -213,9 +223,12 @@ class CategoryLimitEntry extends StatelessWidget {
   });
 
   final TransactionCategory category;
+  // What a percentage refers to: the montant global, or for a subcategory
+  // its parent's allocation, in the primary currency.
   final double budgetLimit;
-  final CategoryBudgetLimit? categoryLimit;
+  final PeriodAllocation? allocation;
   final String budgetPk;
+  final DateTimeRange period;
   final List<String>? categoryFks;
   final List<String>? categoryFksExclude;
   final bool isAbsoluteSpendingLimit;
@@ -223,12 +236,13 @@ class CategoryLimitEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double categoryLimitAmount = categoryLimit == null
+    // The allocation is resolved with percentages already converted.
+    double categoryLimitAmount = allocation == null
         ? 0
-        : isAbsoluteSpendingLimit
-            ? categoryBudgetLimitToPrimaryCurrency(
-                Provider.of<AllWallets>(context, listen: true), categoryLimit!)
-            : categoryLimit!.amount;
+        : allocation!.amount *
+            amountRatioToPrimaryCurrencyGivenPk(
+                Provider.of<AllWallets>(context, listen: true),
+                allocation!.walletFk);
     return StreamBuilder<List<TransactionCategory>>(
       stream: database.watchAllSubCategoriesOfMainCategory(category.categoryPk),
       builder: (context, snapshot) {
@@ -241,8 +255,8 @@ class CategoryLimitEntry extends StatelessWidget {
             enterCategoryLimitPopup(
               context,
               category,
-              categoryLimit,
               budgetPk,
+              period,
               (_) {},
               isAbsoluteSpendingLimit,
             );
@@ -266,11 +280,9 @@ class CategoryLimitEntry extends StatelessWidget {
                 CategoryIconPercent(
                   percentageOffset: 0,
                   category: category,
-                  percent: isAbsoluteSpendingLimit
-                      ? (budgetLimit == 0
-                          ? 0
-                          : (categoryLimitAmount / budgetLimit) * 100)
-                      : categoryLimitAmount,
+                  percent: budgetLimit == 0
+                      ? 0
+                      : (categoryLimitAmount / budgetLimit) * 100,
                   progressBackgroundColor:
                       getColor(context, "lightDarkAccentHeavy"),
                   size: 28,
@@ -304,7 +316,7 @@ class CategoryLimitEntry extends StatelessWidget {
                                     ? "of-category".tr().toLowerCase()
                                     : "of-budget".tr().toLowerCase())
                             : (convertToMoney(Provider.of<AllWallets>(context),
-                                    budgetLimit * categoryLimitAmount / 100) +
+                                    categoryLimitAmount) +
                                 " " +
                                 (isSubCategory == true
                                     ? "of-category".tr().toLowerCase()
@@ -319,14 +331,14 @@ class CategoryLimitEntry extends StatelessWidget {
                 TappableTextEntry(
                   title: isAbsoluteSpendingLimit
                       ? convertToMoney(Provider.of<AllWallets>(context),
-                          categoryLimit?.amount ?? 0,
+                          allocation?.amount ?? 0,
                           currencyKey:
                               Provider.of<AllWallets>(context, listen: true)
-                                  .indexedByPk[categoryLimit?.walletFk ??
+                                  .indexedByPk[allocation?.walletFk ??
                                       appStateSettings["selectedWalletPk"]]
                                   ?.currency)
                       : convertToPercent(
-                          categoryLimit?.amount ?? 0,
+                          allocation?.percent ?? 0,
                           numberDecimals: 2,
                           shouldRemoveTrailingZeroes: true,
                         ),
@@ -334,7 +346,7 @@ class CategoryLimitEntry extends StatelessWidget {
                       ? convertToMoney(Provider.of<AllWallets>(context), 0,
                           currencyKey:
                               Provider.of<AllWallets>(context, listen: true)
-                                  .indexedByPk[categoryLimit?.walletFk ??
+                                  .indexedByPk[allocation?.walletFk ??
                                       appStateSettings["selectedWalletPk"]]
                                   ?.currency)
                       : convertToPercent(0),
@@ -342,7 +354,7 @@ class CategoryLimitEntry extends StatelessWidget {
                       ? convertToMoney(Provider.of<AllWallets>(context), 0,
                           currencyKey:
                               Provider.of<AllWallets>(context, listen: true)
-                                  .indexedByPk[categoryLimit?.walletFk ??
+                                  .indexedByPk[allocation?.walletFk ??
                                       appStateSettings["selectedWalletPk"]]
                                   ?.currency)
                       : convertToPercent(0),
@@ -350,8 +362,8 @@ class CategoryLimitEntry extends StatelessWidget {
                     enterCategoryLimitPopup(
                       context,
                       category,
-                      categoryLimit,
                       budgetPk,
+                      period,
                       (_) {},
                       isAbsoluteSpendingLimit,
                     );
@@ -368,9 +380,10 @@ class CategoryLimitEntry extends StatelessWidget {
           ),
         );
         if (hasSubCategories) {
-          double subCategoryBudgetLimit = isAbsoluteSpendingLimit
-              ? categoryLimitAmount
-              : categoryLimitAmount / 100 * budgetLimit;
+          // Without allocation, a subcategory percentage is of the montant
+          // global (see resolveAllocations).
+          double subCategoryBudgetLimit =
+              allocation == null ? budgetLimit : categoryLimitAmount;
           return SubCategoriesContainer(
             mainCategory: mainCategory,
             separatorBanner: Column(
@@ -389,6 +402,7 @@ class CategoryLimitEntry extends StatelessWidget {
                           Provider.of<AllWallets>(context, listen: true),
                       mainCategoryPk: category.categoryPk,
                       budgetPk: budgetPk,
+                      period: period,
                       categoryPks: categoryFks,
                       categoryPksExclude: categoryFksExclude,
                       isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
@@ -434,17 +448,18 @@ class CategoryLimitEntry extends StatelessWidget {
             subCategoryEntries: Column(
               children: [
                 for (TransactionCategory category in subCategories)
-                  StreamBuilder<CategoryBudgetLimit?>(
+                  StreamBuilder<PeriodAllocation?>(
                     stream: database
-                        .getCategoryLimit(budgetPk, category.categoryPk)
+                        .getCategoryLimit(budgetPk, category.categoryPk, period)
                         .$1,
                     builder: (context, snapshot) {
                       return CategoryLimitEntry(
                         category: category,
                         key: ValueKey(category.categoryPk),
                         budgetLimit: subCategoryBudgetLimit,
-                        categoryLimit: snapshot.data,
+                        allocation: snapshot.data,
                         budgetPk: budgetPk,
+                        period: period,
                         isSubCategory: true,
                         isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
                         categoryFks: categoryFks,
@@ -557,17 +572,46 @@ class SubCategoriesContainer extends StatelessWidget {
   }
 }
 
+// Edits the allocation of [category] for [period]. In a budget using the
+// plan, a new amount, zero included, applies to [period] only or from it on,
+// as the user chooses; the buttons remove or stop the allocation.
 void enterCategoryLimitPopup(
   context,
   TransactionCategory category,
-  CategoryBudgetLimit? categoryLimit,
   String budgetPk,
+  DateTimeRange period,
   Function(double) setSelectedAmount,
   bool isAbsoluteSpendingLimit,
 ) async {
-  double amount = categoryLimit != null ? categoryLimit.amount : 0;
-  String selectedWalletPk =
-      categoryLimit?.walletFk ?? appStateSettings["selectedWalletPk"];
+  Budget budget = await database.getBudgetInstance(budgetPk);
+  PeriodAllocation? allocation =
+      await database.getCategoryLimit(budgetPk, category.categoryPk, period).$2;
+  bool usesPlan = budgetUsesPlan(budget);
+  AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+  // Plan entries are in the budget's currency; a single limit has its own.
+  String selectedWalletPk = usesPlan
+      ? budget.walletFk
+      : allocation?.walletFk ?? appStateSettings["selectedWalletPk"];
+  double? initialAmount = allocation == null
+      ? null
+      : isAbsoluteSpendingLimit
+          ? allocation.amount *
+              amountRatioToPrimaryCurrencyGivenPk(
+                  allWallets, allocation.walletFk) /
+              amountRatioToPrimaryCurrencyGivenPk(allWallets, selectedWalletPk)
+          : allocation.percent ?? 0;
+  String initialWalletPk = selectedWalletPk;
+  double amount = initialAmount ?? 0;
+  bool confirmed = false;
+  AllocationAction? action;
+  Widget actions = AllocationActions(
+    allocation: allocation,
+    usesPlan: usesPlan,
+    onAction: (selected) {
+      action = selected;
+      popRoute(context);
+    },
+  );
   await openBottomSheet(
     context,
     PopupFramework(
@@ -607,11 +651,13 @@ void enterCategoryLimitPopup(
               // Keep all the decimals, so don't use convertToPercent(amount)
               amountPassed: removeTrailingZeroes(amount.toString()),
               next: () async {
+                confirmed = true;
                 popRoute(context);
               },
               nextLabel: "set-limit".tr(),
               allowZero: true,
               suffix: "%",
+              extraWidgetAboveNumbers: actions,
             )
           : SelectAmount(
               amountPassed: amount.toString(),
@@ -621,11 +667,12 @@ void enterCategoryLimitPopup(
                 amount = selectedAmountPassed;
               },
               next: () async {
+                confirmed = true;
                 popRoute(context);
               },
               nextLabel: "set-limit".tr(),
               onlyShowCurrencyIcon: true,
-              enableWalletPicker: true,
+              enableWalletPicker: !usesPlan,
               hideWalletPickerIfOneCurrency: true,
               padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
               selectedWalletPk: selectedWalletPk,
@@ -633,40 +680,27 @@ void enterCategoryLimitPopup(
               setSelectedWalletPk: (walletPkPassed) {
                 selectedWalletPk = walletPkPassed;
               },
+              extraWidgetAboveNumbers: actions,
             ),
     ),
   );
-  setSelectedAmount(amount);
-  if (amount == 0) {
-    try {
-      database.deleteCategoryBudgetLimit(
-        categoryLimit!.categoryLimitPk,
-      );
-    } catch (e) {
-      print(e.toString());
-    }
-  } else if (categoryLimit == null) {
-    database.createOrUpdateCategoryLimit(
-      insert: true,
-      CategoryBudgetLimit(
-        categoryLimitPk: "-1",
-        categoryFk: category.categoryPk,
-        budgetFk: budgetPk,
-        amount: amount,
-        dateTimeModified: null,
-        walletFk: selectedWalletPk,
-      ),
-    );
-  } else {
-    database.createOrUpdateCategoryLimit(
-      CategoryBudgetLimit(
-        categoryLimitPk: categoryLimit.categoryLimitPk,
-        categoryFk: categoryLimit.categoryFk,
-        budgetFk: categoryLimit.budgetFk,
-        amount: amount,
-        dateTimeModified: null,
-        walletFk: selectedWalletPk,
-      ),
-    );
+  if (action == AllocationAction.remove) {
+    await database.removeAllocation(budget, category.categoryPk, period);
+    return;
   }
+  if (action == AllocationAction.stop) {
+    await database.stopAllocation(budget, category.categoryPk, period);
+    return;
+  }
+  if (!confirmed) return;
+  setSelectedAmount(amount);
+  if (amount == initialAmount && selectedWalletPk == initialWalletPk) return;
+  PlanChangeScope? scope = PlanChangeScope.thisPeriodOnly;
+  if (usesPlan) {
+    scope = await askPlanChangeScope(context, period);
+    if (scope == null) return;
+  }
+  await database.setAllocation(
+      budget, category.categoryPk, period, amount, scope,
+      walletFk: selectedWalletPk);
 }
