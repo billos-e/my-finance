@@ -360,6 +360,7 @@ void main() {
         5000);
   });
 
+  // With plan entries: test/database/percent_switch_test.dart.
   group('switching between percentages and amounts', () {
     final noWallets = AllWallets(list: [], indexedByPk: {});
 
@@ -367,8 +368,8 @@ void main() {
       final budget = await createBudget(amount: 100000, percent: true);
       await addBaseLimit('transport', 20);
 
-      expect(
-          await db.switchPercentMode(budget, noWallets, toAmounts: true), true);
+      expect(await db.switchPercentMode(budget, noWallets, toAmounts: true),
+          isNull);
 
       final switched = await db.getBudgetInstance('courses');
       expect(switched.isAbsoluteSpendingLimit, true);
@@ -376,21 +377,6 @@ void main() {
           await db.getAllocation(switched, 'transport', month(2026, 3));
       expect(march!.amount, 20000);
       expect(march.percent, isNull);
-    });
-
-    test('is refused once the plan has entries, changing nothing', () async {
-      final budget = await createBudget(amount: 100000, percent: true);
-      await addBaseLimit('transport', 20);
-      await db.setGlobalAmount(
-          budget, month(2026, 6), 120000, PlanChangeScope.thisPeriodOnly);
-
-      expect(await db.switchPercentMode(budget, noWallets, toAmounts: true),
-          false);
-
-      final kept = await db.getBudgetInstance('courses');
-      expect(kept.isAbsoluteSpendingLimit, false);
-      expect(await allocation(kept, 'transport', month(2026, 5)), 20000);
-      expect(await allocation(kept, 'transport', month(2026, 6)), 24000);
     });
   });
 
@@ -437,10 +423,11 @@ void main() {
     final custom = await db.getBudgetInstance('courses');
     expect(custom.walletFk, budget.walletFk);
     expect(
-        await db.switchPercentMode(
-            custom, AllWallets(list: [], indexedByPk: {}),
-            toAmounts: true),
-        false);
+        (await db.switchPercentMode(
+                custom, AllWallets(list: [], indexedByPk: {}),
+                toAmounts: true))
+            ?.block,
+        PercentSwitchBlock.lockedBudget);
     await db.saveEditedBudget(
         custom.copyWith(reoccurrence: const Value(BudgetReoccurence.monthly)));
 

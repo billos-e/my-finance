@@ -14,6 +14,8 @@ import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
 import 'package:budget/widgets/planLockMessages.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 
 class EditBudgetLimitsPage extends StatefulWidget {
   const EditBudgetLimitsPage(
@@ -35,6 +37,7 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
   late bool selectedIsAbsoluteSpendingLimit =
       widget.currentIsAbsoluteSpendingLimit ??
           widget.budget.isAbsoluteSpendingLimit;
+  int refusedSwitches = 0;
 
   @override
   void initState() {
@@ -73,9 +76,10 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           child: Padding(
             padding: EdgeInsetsDirectional.symmetric(
                 horizontal: getHorizontalPaddingConstrained(context)),
-            // Locked while the plan has entries: they are not converted.
+            // Switching converts the plan entries, except for a custom or
+            // shared budget, locked while its plan has entries.
             child: Provider.of<BudgetPlans>(context)
-                    .locksSettingsOf(widget.budget)
+                    .locksPercentModeOf(widget.budget)
                 ? SettingsContainer(
                     title: limitTypeTitle,
                     icon: limitTypeIcon,
@@ -92,16 +96,31 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
                     icon: limitTypeIcon,
                     initial: selectedIsAbsoluteSpendingLimit.toString(),
                     items: ["true", "false"],
+                    // A new key puts a refused choice back.
+                    key: ValueKey(refusedSwitches),
                     onChanged: (value) async {
                       bool result = value == "true";
-                      if (result != selectedIsAbsoluteSpendingLimit &&
-                          await database.switchPercentMode(widget.budget,
-                              Provider.of<AllWallets>(context, listen: false),
-                              toAmounts: result)) {
-                        setState(() {
-                          selectedIsAbsoluteSpendingLimit = result;
-                        });
+                      if (result == selectedIsAbsoluteSpendingLimit) return;
+                      final refusal = await database.switchPercentMode(
+                          widget.budget,
+                          Provider.of<AllWallets>(context, listen: false),
+                          toAmounts: result);
+                      if (refusal != null) {
+                        openSnackbar(SnackbarMessage(
+                          title: percentSwitchRefusalMessage(context, refusal),
+                          timeout: const Duration(seconds: 6),
+                          icon: appStateSettings["outlinedIcons"]
+                              ? Icons.warning_outlined
+                              : Icons.warning_rounded,
+                        ));
                       }
+                      setState(() {
+                        if (refusal == null) {
+                          selectedIsAbsoluteSpendingLimit = result;
+                        } else {
+                          refusedSwitches++;
+                        }
+                      });
                     },
                     getLabel: limitTypeLabel,
                   ),

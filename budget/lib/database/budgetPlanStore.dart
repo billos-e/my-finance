@@ -12,6 +12,8 @@ import 'package:budget/struct/streamHelpers.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 
+part 'budgetPlanActions.dart';
+
 /// A change of the montant global made while viewing [viewedPeriod].
 typedef GlobalAmountChange = ({
   DateTimeRange viewedPeriod,
@@ -31,10 +33,11 @@ extension BudgetPlanStore on FinanceDatabase {
       BudgetPlans(await _entriesOf(budget.budgetPk))
           .globalAmount(budget, period);
 
-  /// The plan of every budget, updated on each change. Widgets read it from
-  /// the provider in widgets/watchBudgetPlans.dart.
+  /// The plan of every budget, updated on each change, without the entries
+  /// of a deleted category. Widgets read it from the provider in
+  /// widgets/watchBudgetPlans.dart.
   Stream<BudgetPlans> watchBudgetPlans() =>
-      select(planEntries).watch().map(BudgetPlans.new);
+      _watchPlanTables(() async => BudgetPlans(await _liveEntries()));
 
   /// Saves an edited budget. A budget using the plan keeps its stored base
   /// amount whatever [edited] carries, and [change] goes to its plan, in the
@@ -49,7 +52,7 @@ extension BudgetPlanStore on FinanceDatabase {
     return transaction(() async {
       final stored = await getBudgetInstance(edited.budgetPk);
       var budget = edited;
-      if (BudgetPlans(await _entriesOf(stored.budgetPk))
+      if (BudgetPlans(await _liveEntries(stored.budgetPk))
           .locksSettingsOf(stored)) {
         budget = budget.copyWith(
             walletFk: stored.walletFk,
@@ -94,28 +97,6 @@ extension BudgetPlanStore on FinanceDatabase {
             ? <String, PeriodAllocation>{}
             : inputs.allocations(budget, period);
       });
-
-  /// Switches [budget] between percentages and amounts, converting Cashew's
-  /// limits with its base montant global, never a period's. Refused, with
-  /// false, when its plan has entries (see [BudgetPlans.locksSettingsOf]):
-  /// they are not converted yet (#12).
-  Future<bool> switchPercentMode(Budget budget, AllWallets allWallets,
-      {required bool toAmounts}) async {
-    final stored = await getBudgetInstance(budget.budgetPk);
-    if (BudgetPlans(await _entriesOf(stored.budgetPk))
-        .locksSettingsOf(stored)) {
-      return false;
-    }
-    if (stored.isAbsoluteSpendingLimit == toAmounts) return true;
-    await toggleAbsolutePercentSpendingCategoryBudgetLimits(
-      allWallets,
-      stored.budgetPk,
-      budgetAmountToPrimaryCurrency(allWallets, stored),
-      !toAmounts,
-    );
-    await saveEditedBudget(stored.copyWith(isAbsoluteSpendingLimit: toAmounts));
-    return true;
-  }
 
   /// Sets the allocation of [categoryPk] in [budget] to [amount] (a
   /// percentage in percent mode, zero included) for [period] only, or from
@@ -353,8 +334,9 @@ class BudgetPlans {
   final Map<String, List<PlanEntry>> _entriesByBudget = {};
 
   /// Whether the plan of [budget] has entries, whatever the budget's type.
-  /// Its percent mode and its currency are then locked: changing them would
-  /// not convert the entries.
+  /// Its currency is then locked: changing it would not convert the entries.
+  /// Its percent mode changes only through switchPercentMode (see
+  /// locksPercentModeOf in database/budgetPlanActions.dart).
   bool locksSettingsOf(Budget budget) =>
       _entriesByBudget[budget.budgetPk]?.isNotEmpty ?? false;
 

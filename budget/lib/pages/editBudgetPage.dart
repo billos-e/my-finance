@@ -793,6 +793,8 @@ Future duplicateBudgetPopup(
             insert: true,
           );
         }
+        await database.copyPlanOfBudget(
+            from: budget.budgetPk, to: budgetJustAdded.budgetPk);
         return budgetJustAdded;
       },
       onSuccess: (result) {

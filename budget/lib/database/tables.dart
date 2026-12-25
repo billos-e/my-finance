@@ -4992,6 +4992,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     await deleteCategoryTransactions(categoryPk);
     await unAssignSubCategoryFromTransactions(categoryPk);
     await deleteCategoryBudgetLimitsInCategory(categoryPk);
+    await deletePlanOfCategory(categoryPk);
     // List<Transaction> sharedTransactionsInCategory =
     //     await getAllTransactionsSharedInCategory(categoryPk);
     // print(sharedTransactionsInCategory);
