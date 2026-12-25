@@ -25,9 +25,9 @@ extension PlanEntriesSync on FinanceDatabase {
           ),
       ];
 
-  /// Adds [syncLog] to [batch] if it is about a plan entry, from
-  /// processSyncLogs.
-  void addPlanEntrySyncLog(Batch batch, SyncLog syncLog) {
+  /// Adds [syncLog] to [batch] if it is about a plan entry: called by
+  /// processSyncLogs for each log it does not handle itself.
+  void applyPlanEntrySyncLog(Batch batch, SyncLog syncLog) {
     if (syncLog.deleteLogType == DeleteLogType.PlanEntry) {
       // As for Cashew's tables: a delete older than the entry's last
       // modification does not remove it.
@@ -49,6 +49,18 @@ extension PlanEntriesSync on FinanceDatabase {
         onConflict: DoUpdate<$PlanEntriesTable, PlanEntry>((_) => entry,
             where: (old) => old.dateTimeModified
                 .isSmallerThanValue(entry.dateTimeModified)),
+      );
+      // Nor does an entry deleted here later than its last modification
+      // come back.
+      batch.deleteWhere(
+        planEntries,
+        (tbl) =>
+            tbl.planEntryPk.equals(entry.planEntryPk) &
+            existsQuery(select(deleteLogs)
+              ..where((log) =>
+                  log.type.equals(DeleteLogType.PlanEntry.index) &
+                  log.entryPk.equals(entry.planEntryPk) &
+                  log.dateTimeModified.isBiggerThan(tbl.dateTimeModified))),
       );
     }
   }

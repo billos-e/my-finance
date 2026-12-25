@@ -3811,7 +3811,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               mode: InsertMode.insertOrReplace);
         } else {
           // My Finance: database/planEntriesSync.dart.
-          addPlanEntrySyncLog(batch, syncLog);
+          applyPlanEntrySyncLog(batch, syncLog);
         }
       }
     });

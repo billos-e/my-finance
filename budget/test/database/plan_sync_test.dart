@@ -143,6 +143,28 @@ void main() {
 
     expect(await pwa.getGlobalAmount(onPwa, month(2026, 3)), 110000);
   });
+
+  test('an edit older than a delete does not bring the change back',
+      () async {
+    final onPhone = await createBudget(phone);
+    final onPwa = await createBudget(pwa);
+    await phone.setGlobalAmount(
+        onPhone, month(2026, 3), 150000, PlanChangeScope.thisPeriodOnly);
+    await pull(from: phone, into: pwa, lastSynced: DateTime(0));
+
+    final lastSynced = await nextSecond();
+    await pwa.setGlobalAmount(
+        onPwa, month(2026, 3), 110000, PlanChangeScope.thisPeriodOnly);
+    await nextSecond();
+    await phone.deletePlanOfBudget('courses');
+    final fromPwa = await syncLogsOf(pwa, lastSynced);
+    final fromPhone = await syncLogsOf(phone, lastSynced);
+    await phone.processSyncLogs(fromPwa);
+    await pwa.processSyncLogs(fromPhone);
+
+    expect(await phone.getGlobalAmount(onPhone, month(2026, 3)), 100000);
+    expect(await pwa.getGlobalAmount(onPwa, month(2026, 3)), 100000);
+  });
 }
 
 /// Waits for the next second and returns its start: modification times are

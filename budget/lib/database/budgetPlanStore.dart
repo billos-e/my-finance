@@ -122,6 +122,7 @@ extension BudgetPlanStore on FinanceDatabase {
     final pks = entries.map((e) => e.planEntryPk).toList();
     if (pks.isEmpty) return;
     await transaction(() async {
+      // Not createDeleteLogs: it writes through the global database.
       for (final pk in pks) {
         await createDeleteLog(DeleteLogType.PlanEntry, pk);
       }
