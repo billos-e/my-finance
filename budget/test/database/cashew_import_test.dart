@@ -1,6 +1,7 @@
 import 'package:budget/database/budgetPlanImport.dart';
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/budgetPeriod.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/spendingSummaryHelper.dart';
 import 'package:drift/drift.dart' show Value;
@@ -167,30 +168,52 @@ void main() {
     expect(await db.getGlobalAmount(budget, month(2026, 9)), 100000);
   });
 
-  test('periods go back to the first counted transaction', () async {
+  test('periods go back to the budget\'s start date, zeros included', () async {
     final budget = await createBudget();
     await spend('nourriture', 20000, DateTime(2026, 3, 10, 12));
 
     await db.initializePlanFromCashewImport(startDate: DateTime(2026, 6, 1));
 
-    // Before the first transaction: the Cashew amount, untouched.
-    expect(await db.getGlobalAmount(budget, month(2026, 2)), 100000);
+    // Before the budget's start: the Cashew amount, untouched.
+    expect(await db.getGlobalAmount(budget, month(2025, 12)), 100000);
+    expect(await db.getGlobalAmount(budget, month(2026, 1)), 0);
+    expect(await db.getGlobalAmount(budget, month(2026, 2)), 0);
     expect(await db.getGlobalAmount(budget, month(2026, 3)), 20000);
-    expect(await db.getGlobalAmount(budget, month(2026, 4)), 0);
     expect(await db.getGlobalAmount(budget, month(2026, 5)), 0);
     expect(await db.getGlobalAmount(budget, month(2026, 6)), 100000);
   });
 
-  test('periods go back no further than the budget\'s start date', () async {
+  test(
+      'a budget starting in March with 20 000 counted in January plans '
+      'January at 20 000', () async {
     final budget = await createBudget(startDate: DateTime(2026, 3, 1));
     await spend('nourriture', 20000, DateTime(2026, 1, 10, 12));
     await spend('nourriture', 7000, DateTime(2026, 4, 10, 12));
 
     await db.initializePlanFromCashewImport(startDate: DateTime(2026, 5, 1));
 
-    expect(await db.getGlobalAmount(budget, month(2026, 1)), 100000);
-    expect(await db.getGlobalAmount(budget, month(2026, 3)), 100000);
+    final january = month(2026, 1);
+    expect(await db.getGlobalAmount(budget, january), 20000);
+    expect(await realised(budget, january), 20000);
+    expect(await db.getGlobalAmount(budget, month(2026, 2)), 0);
+    expect(await db.getGlobalAmount(budget, month(2026, 3)), 0);
     expect(await db.getGlobalAmount(budget, month(2026, 4)), 7000);
+    expect(await db.getGlobalAmount(budget, month(2025, 12)), 100000);
+  });
+
+  test('a budget without counted transaction gets zeros from its start date',
+      () async {
+    final budget = await createBudget(startDate: DateTime(2026, 2, 1));
+    await addBaseLimit('courses', 'nourriture', 30000);
+
+    await db.initializePlanFromCashewImport(startDate: DateTime(2026, 5, 1));
+
+    expect(await db.getGlobalAmount(budget, month(2026, 1)), 100000);
+    for (final m in [2, 3, 4]) {
+      expect(await db.getGlobalAmount(budget, month(2026, m)), 0);
+      expect(await allocation(budget, 'nourriture', month(2026, m)), 0);
+    }
+    expect(await db.getGlobalAmount(budget, month(2026, 5)), 100000);
   });
 
   test(
@@ -359,11 +382,53 @@ void main() {
 
     DateTimeRange cycle(int month) => DateTimeRange(
         start: DateTime(2026, month, 15), end: DateTime(2026, month + 1, 14));
-    expect(await db.getGlobalAmount(budget, cycle(1)), 100000);
+    expect(await db.getGlobalAmount(budget, cycle(1)), 0);
     expect(await db.getGlobalAmount(budget, cycle(2)), 10000);
     expect(await db.getGlobalAmount(budget, cycle(3)), 4000);
     expect(await db.getGlobalAmount(budget, cycle(4)), 100000);
   });
+
+  for (final (reoccurrence, length, start) in [
+    (BudgetReoccurence.monthly, 1, DateTime(2025, 1, 31)),
+    (BudgetReoccurence.monthly, 2, DateTime(2025, 3, 30)),
+    (BudgetReoccurence.weekly, 2, DateTime(2025, 2, 5)),
+    (BudgetReoccurence.daily, 3, DateTime(2025, 2, 1)),
+    (BudgetReoccurence.yearly, 1, DateTime(2024, 2, 29)),
+  ]) {
+    test(
+        'every period of a $length-${reoccurrence.name} cycle from $start '
+        'plans its réalisé', () async {
+      final budget = await createBudget(
+          reoccurrence: reoccurrence, periodLength: length, startDate: start);
+      // Every day, from before the budget's start.
+      for (var d = DateTime(2024, 11, 1);
+          d.isBefore(DateTime(2025, 9, 1));
+          d = DateTime(d.year, d.month, d.day + 1)) {
+        await spend('nourriture', d.day.toDouble(),
+            DateTime(d.year, d.month, d.day, 12));
+      }
+
+      await db.initializePlanFromCashewImport(startDate: DateTime(2025, 9, 1));
+
+      BudgetPeriodRange periodOf(DateTime d) => budgetPeriodContaining(
+            cycle: BudgetCycle.values.byName(reoccurrence.name),
+            periodLength: length,
+            startDate: start,
+            endDate: start,
+            date: DateTime(d.year, d.month, d.day, 12),
+          );
+      final starting = periodOf(DateTime(2025, 9, 1));
+      for (var d = DateTime(2025, 1, 1);
+          d.isBefore(starting.start);
+          d = DateTime(d.year, d.month, d.day + 1)) {
+        final p = periodOf(d);
+        final period = DateTimeRange(start: p.start, end: p.end);
+        expect(await db.getGlobalAmount(budget, period),
+            await realised(budget, period),
+            reason: '$period');
+      }
+    });
+  }
 
   test('custom and shared budgets keep their single amount', () async {
     final custom = await createBudget(

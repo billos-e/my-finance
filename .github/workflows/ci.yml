@@ -29,3 +29,8 @@ jobs:
       # Inherited Cashew code has many warnings and infos: only errors fail.
       - run: flutter analyze --no-fatal-warnings --no-fatal-infos
       - run: flutter test
+      # Periods must not drift on 23- or 25-hour days: run in a time zone
+      # with daylight saving (the file skips its tests elsewhere).
+      - run: flutter test test/database/cashew_import_dst_test.dart
+        env:
+          TZ: Europe/Paris

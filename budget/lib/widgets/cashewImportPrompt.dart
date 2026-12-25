@@ -12,17 +12,14 @@ import 'package:flutter/material.dart';
 /// After a Cashew backup is restored, asks the date from which the current
 /// amounts of its budgets apply (default today), then initialises the plan
 /// of the earlier periods (database/budgetPlanImport.dart). Does nothing
-/// otherwise. Returns once the user has answered.
+/// otherwise. Returns once the initialisation has succeeded.
 Future<void> askCashewImportStartDate(BuildContext context) async {
   if (!await database.isCashewImportPending()) return;
-  // No budget has a plan: nothing to ask.
-  if (!await database.hasBudgetsUsingPlan()) {
-    await database.initializePlanFromCashewImport();
-    return;
-  }
   final strings = _strings[context.locale.languageCode] ?? _strings["en"]!;
   DateTime startDate = DateTime.now();
-  while (true) {
+  // Without a budget having a plan, there is nothing to ask.
+  final ask = await database.hasBudgetsUsingPlan();
+  while (ask) {
     final result = await openPopup(
       context,
       title: strings.title,
@@ -46,16 +43,35 @@ Future<void> askCashewImportStartDate(BuildContext context) async {
       startDate = picked.isAfter(DateTime.now()) ? DateTime.now() : picked;
     }
   }
-  await openLoadingPopupTryCatch(
-    () => database.initializePlanFromCashewImport(startDate: startDate),
-    context: context,
-    onSuccess: (_) => openSnackbar(SnackbarMessage(
+  // Startup, and sync, wait until the initialisation succeeds: on failure
+  // nothing is written and the import stays pending.
+  while (true) {
+    Object? error;
+    await openLoadingPopupTryCatch(
+      () => database.initializePlanFromCashewImport(startDate: startDate),
+      context: context,
+      onError: (e) => error = e,
+    );
+    if (error == null) break;
+    await openPopup(
+      context,
+      title: strings.failed,
+      description: error.toString(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.warning_outlined
+          : Icons.warning_rounded,
+      barrierDismissible: false,
+      onSubmitLabel: strings.retry,
+      onSubmit: () => popRoute(context),
+    );
+  }
+  if (ask)
+    openSnackbar(SnackbarMessage(
       title: strings.done,
       icon: appStateSettings["outlinedIcons"]
           ? Icons.check_circle_outlined
           : Icons.check_circle_rounded,
-    )),
-  );
+    ));
 }
 
 // Kept here rather than in Cashew's generated translation files.
@@ -65,6 +81,8 @@ typedef _ImportStrings = ({
   String chooseDate,
   String confirm,
   String done,
+  String failed,
+  String retry,
 });
 final Map<String, _ImportStrings> _strings = {
   "en": (
@@ -76,6 +94,8 @@ final Map<String, _ImportStrings> _strings = {
     chooseDate: "Choose a date",
     confirm: "Confirm",
     done: "Budget plans initialised",
+    failed: "The budget plans could not be initialised",
+    retry: "Retry",
   ),
   "fr": (
     title: "Sauvegarde Cashew restaurée",
@@ -86,5 +106,7 @@ final Map<String, _ImportStrings> _strings = {
     chooseDate: "Choisir une date",
     confirm: "Confirmer",
     done: "Prévu des budgets initialisé",
+    failed: "Le prévu des budgets n’a pas pu être initialisé",
+    retry: "Réessayer",
   ),
 };

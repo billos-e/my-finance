@@ -486,6 +486,8 @@ class Budgets extends Table {
 @DataClassName('AppSetting')
 class AppSettings extends Table {
   // We can keep it as an IntColumn, there will only ever be one entry at id 0
+  // My Finance: plus, while a restored Cashew backup awaits the
+  // initialisation of its plan, a flag row at id 47 (budgetPlanImport.dart).
   IntColumn get settingsPk => integer().autoIncrement()();
   TextColumn get settingsJSON =>
       text()(); // This is the JSON stored as a string for shared prefs 'userSettings'
