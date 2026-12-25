@@ -41,7 +41,10 @@ Future<void> askCashewImportStartDate(BuildContext context) async {
     // Closed with the back button: ask again.
     if (result != false) continue;
     final picked = await showCustomDatePicker(context, startDate);
-    if (picked != null) startDate = picked;
+    // The réalisé of a period still to come is not known.
+    if (picked != null) {
+      startDate = picked.isAfter(DateTime.now()) ? DateTime.now() : picked;
+    }
   }
   await openLoadingPopupTryCatch(
     () => database.initializePlanFromCashewImport(startDate: startDate),

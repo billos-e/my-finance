@@ -55,11 +55,15 @@ extension CashewImportPlan on FinanceDatabase {
   /// included, every earlier period gets a ponctuelle equal to its réalisé:
   /// for the montant global, and for each category with a Cashew limit, zero
   /// included. Periods go back to the budget's start date, or to its first
-  /// counted transaction if that is later. Returns false, writing nothing,
-  /// when no import is pending.
-  Future<bool> initializePlanFromCashewImport({DateTime? startDate}) async {
+  /// counted transaction if that is later. A future [startDate] counts as
+  /// today: the réalisé of a period still to come is not known. Returns
+  /// false, writing nothing, when no import is pending.
+  Future<bool> initializePlanFromCashewImport(
+      {DateTime? startDate, DateTime? now}) async {
     if (!await isCashewImportPending()) return false;
-    final date = startDate ?? DateTime.now();
+    final today = now ?? DateTime.now();
+    final date =
+        startDate == null || startDate.isAfter(today) ? today : startDate;
     final wallets = await getAllWallets();
     final allWallets = AllWallets(
         list: wallets, indexedByPk: {for (final w in wallets) w.walletPk: w});

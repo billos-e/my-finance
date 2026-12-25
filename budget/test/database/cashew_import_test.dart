@@ -278,6 +278,19 @@ void main() {
     expect(await db.getGlobalAmount(budget, current), 100000);
   });
 
+  test('a future start date counts as today', () async {
+    final budget = await createBudget();
+    await spend('nourriture', 15000, DateTime(2026, 4, 10, 12));
+    await spend('nourriture', 2000, DateTime(2026, 5, 3, 12));
+
+    await db.initializePlanFromCashewImport(
+        startDate: DateTime(2026, 9, 1), now: DateTime(2026, 5, 10, 9));
+
+    expect(await db.getGlobalAmount(budget, month(2026, 4)), 15000);
+    expect(await db.getGlobalAmount(budget, month(2026, 5)), 100000);
+    expect(await db.getGlobalAmount(budget, month(2026, 7)), 100000);
+  });
+
   group('percent mode', () {
     test(
         'allocations are the réalisé as a percent of the montant global, '
@@ -306,6 +319,18 @@ void main() {
           (await db.getAllocation(budget, 'nourriture', month(2026, 5)))!
               .percent,
           30);
+    });
+
+    test('a subcategory whose parent has no allocation still has none',
+        () async {
+      final budget = await createBudget(percent: true);
+      await addBaseLimit('courses', 'fruits', 50);
+      await spend('nourriture', 10000, DateTime(2026, 4, 3, 12),
+          subcategory: 'fruits');
+
+      await db.initializePlanFromCashewImport(startDate: DateTime(2026, 5, 1));
+
+      expect(await db.getAllocation(budget, 'fruits', month(2026, 4)), isNull);
     });
 
     test('a period without réalisé plans 0 %, never NaN', () async {
