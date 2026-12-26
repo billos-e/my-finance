@@ -1657,6 +1657,7 @@ class _BudgetDetailsState extends State<BudgetDetails> {
   }
 
   Future<void> selectRecurrence(BuildContext context) async {
+    const recurrences = ["Custom", "Daily", "Weekly", "Monthly", "Yearly"];
     openBottomSheet(
       context,
       PopupFramework(
@@ -1664,10 +1665,8 @@ class _BudgetDetailsState extends State<BudgetDetails> {
         subtitle: widget.lockBudgetType ? budgetTypeLockMessage(context) : null,
         child: RadioItems(
           items: widget.lockBudgetType
-              ? recurrencesKeepingType(
-                  ["Custom", "Daily", "Weekly", "Monthly", "Yearly"],
-                  selectedRecurrence)
-              : ["Custom", "Daily", "Weekly", "Monthly", "Yearly"],
+              ? recurrencesKeepingType(recurrences, selectedRecurrence)
+              : recurrences,
           initial: selectedRecurrence,
           displayFilter: (item) {
             return item.toString().toLowerCase().tr();

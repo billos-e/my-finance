@@ -10,7 +10,7 @@ List<String> recurrencesKeepingType(List<String> all, String current) =>
 /// Why the edit page doesn't offer the other budget type, in the user's
 /// language.
 String budgetTypeLockMessage(BuildContext context) =>
-    (_strings[context.locale.languageCode] ?? _strings["en"]!);
+    _strings[context.locale.languageCode] ?? _strings["en"]!;
 
 // Kept here rather than in Cashew's generated translation files.
 const Map<String, String> _strings = {
