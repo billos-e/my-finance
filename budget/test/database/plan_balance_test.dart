@@ -224,6 +224,16 @@ void main() {
       expect((await balance(month(2026, 1))).remaining, 70000);
     });
 
+    test('Food left out of the budget: Restaurants counts for nothing',
+        () async {
+      // Its transactions carry Food in categoryFk: the réalisé drops them.
+      final budget = await createBudget(categoryFksExclude: ['nourriture']);
+      await db.setAllocation(budget, 'restaurants', month(2026, 1), 20000,
+          PlanChangeScope.fromThisPeriodOn);
+
+      expect((await balance(month(2026, 1))).allocated, 0);
+    });
+
     test('once Food stops, Restaurants counts', () async {
       final budget = await createBudget();
       await db.setAllocation(budget, 'nourriture', month(2026, 1), 30000,

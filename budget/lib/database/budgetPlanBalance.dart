@@ -6,7 +6,8 @@ part of 'budgetPlanStore.dart';
 extension BudgetPlanBalance on FinanceDatabase {
   /// The montant global of the budget [budgetPk] for [period] minus the sum
   /// of its allocations (see [balanceOfPeriod]), in the budget's currency,
-  /// updated on each change. Only the categories the budget includes count.
+  /// updated on each change. Only the categories the budget includes count,
+  /// a subcategory through its main category.
   /// Null when the budget does not exist.
   Stream<PlanBalance?> watchPlanBalance(String budgetPk, DateTimeRange period,
           {required AllWallets allWallets}) =>
@@ -18,9 +19,11 @@ extension BudgetPlanBalance on FinanceDatabase {
         return balanceOfPeriod(
           globalAmount: inputs.globalAmount(budget, period),
           walletFk: budget.walletFk,
+          // As for the réalisé: a subcategory's transactions carry their
+          // main category in categoryFk, which the budget's filter checks.
           allocations: inputs.allocations(budget, period).values.where((a) =>
-              isInCategoryCheck(
-                  a.categoryPk, budget.categoryFks, budget.categoryFksExclude)),
+              isInCategoryCheck(a.mainCategoryPk ?? a.categoryPk,
+                  budget.categoryFks, budget.categoryFksExclude)),
           inBudgetCurrency: (a) => a.walletFk == budget.walletFk
               ? a.amount
               : allocationToPrimaryCurrency(allWallets, a) / budgetRatio,
