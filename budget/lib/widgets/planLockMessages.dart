@@ -69,8 +69,8 @@ typedef _LockStrings = ({
 const Map<String, _LockStrings> _strings = {
   "en": (
     percentMode: "This budget has amounts planned per period, which a "
-        "custom or shared budget can't convert: make it recurring again to "
-        "switch between percent and amount.",
+        "custom or shared budget can't convert: it can't switch between "
+        "percent and amount.",
     currency: "This budget has amounts planned per period: changing its "
         "currency would not convert them.",
     cantSwitch: "Can't switch",
@@ -81,8 +81,8 @@ const Map<String, _LockStrings> _strings = {
   ),
   "fr": (
     percentMode: "Ce budget a des montants prévus par période, qu'un budget "
-        "personnalisé ou partagé ne peut pas convertir : repassez-le en budget "
-        "récurrent pour passer du pourcentage au montant.",
+        "personnalisé ou partagé ne peut pas convertir : il ne peut pas passer "
+        "du pourcentage au montant.",
     currency: "Ce budget a des montants prévus par période : changer sa "
         "devise ne les convertirait pas.",
     cantSwitch: "Bascule impossible",

@@ -48,6 +48,7 @@ import 'package:budget/widgets/sliverStickyLabelDivider.dart';
 import 'package:budget/widgets/tappableTextEntry.dart';
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/widgets/budgetTypeLock.dart';
 import 'package:budget/widgets/planChangeScopePopup.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
 import 'package:budget/widgets/planLockMessages.dart';
@@ -258,16 +259,24 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
     print("Added budget");
-    int result = widget.budget == null
-        ? await database.createOrUpdateBudget(insert: true, createdBudget)
-        : await database.saveEditedBudget(createdBudget,
-            change: amountScope == null
-                ? null
-                : (
-                    viewedPeriod: editedPeriod!,
-                    amount: selectedAmount!,
-                    scope: amountScope,
-                  ));
+    final int result;
+    try {
+      result = widget.budget == null
+          ? await database.createOrUpdateBudget(insert: true, createdBudget)
+          : await database.saveEditedBudget(createdBudget,
+              change: amountScope == null
+                  ? null
+                  : (
+                      viewedPeriod: editedPeriod!,
+                      amount: selectedAmount!,
+                      scope: amountScope,
+                    ));
+    } on BudgetTypeChangeRefused {
+      // The budget's type changed meanwhile, e.g. through shared sync.
+      loadingIndeterminateKey.currentState?.setVisibility(false);
+      openBudgetTypeChangedPopup(context);
+      return;
+    }
     if (selectedShared == true &&
         widget.budget == null &&
         appStateSettings["sharedBudgets"] == true) {
@@ -846,6 +855,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                             .locksSettingsOf(widget.budget!)
                     ? planLockMessage(context, PlanLockedSetting.currency)
                     : null,
+                lockBudgetType: widget.budget != null,
               ),
               SizedBox(height: 10),
             ],
@@ -1498,6 +1508,7 @@ class BudgetDetails extends StatefulWidget {
     this.afterAmountEnteredDismissed,
     this.showCurrentPeriod = false,
     this.walletLockedMessage,
+    this.lockBudgetType = false,
   });
   final Function determineBottomButton;
   final Function(double, String) setSelectedAmount;
@@ -1516,6 +1527,9 @@ class BudgetDetails extends StatefulWidget {
   final bool showCurrentPeriod;
   // When set, the currency can't be changed and this message says why.
   final String? walletLockedMessage;
+  // When true, only recurrences of the same type, periodic or custom, are
+  // offered (see widgets/budgetTypeLock.dart).
+  final bool lockBudgetType;
   @override
   State<BudgetDetails> createState() => _BudgetDetailsState();
 }
@@ -1651,12 +1665,16 @@ class _BudgetDetailsState extends State<BudgetDetails> {
   }
 
   Future<void> selectRecurrence(BuildContext context) async {
+    const recurrences = ["Custom", "Daily", "Weekly", "Monthly", "Yearly"];
     openBottomSheet(
       context,
       PopupFramework(
         title: "select-period".tr(),
+        subtitle: widget.lockBudgetType ? budgetTypeLockMessage(context) : null,
         child: RadioItems(
-          items: ["Custom", "Daily", "Weekly", "Monthly", "Yearly"],
+          items: widget.lockBudgetType
+              ? recurrencesKeepingType(recurrences, selectedRecurrence)
+              : recurrences,
           initial: selectedRecurrence,
           displayFilter: (item) {
             return item.toString().toLowerCase().tr();

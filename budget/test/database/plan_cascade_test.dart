@@ -152,23 +152,18 @@ void main() {
     final original = await createBudget('courses');
     await db.setGlobalAmount(
         original, month(2026, 3), 150000, PlanChangeScope.thisPeriodOnly);
-    await db.saveEditedBudget(
+    // Made custom before a budget's type was fixed at its creation.
+    await db.update(db.budgets).replace(
         original.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
     final copy = await createBudget('copie');
-    await db.saveEditedBudget(
+    await db.update(db.budgets).replace(
         copy.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
 
     await db.copyPlanOfBudget(from: original.budgetPk, to: copy.budgetPk);
 
-    // The copy's settings stay free, and back to monthly it has no plan.
+    // The copy has no plan: its settings stay free.
     final custom = await db.getBudgetInstance('copie');
     expect((await db.watchBudgetPlans().first).locksSettingsOf(custom), false);
-    await db.saveEditedBudget(
-        custom.copyWith(reoccurrence: const Value(BudgetReoccurence.monthly)));
-    expect(
-        await db.getGlobalAmount(
-            await db.getBudgetInstance('copie'), month(2026, 3)),
-        100000);
   });
 
   group('deleting a category', () {

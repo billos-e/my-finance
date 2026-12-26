@@ -45,14 +45,20 @@ extension BudgetPlanStore on FinanceDatabase {
   /// amount whatever [edited] carries, and [change] goes to its plan, in the
   /// period of the edited cycle the user is viewing: the current one ([now])
   /// if [GlobalAmountChange.viewedPeriod] contains it, else the one holding
-  /// the middle of the viewed period. Other budgets, and a budget becoming
-  /// recurring, are saved as they are. Whatever its type, a budget whose plan
-  /// has entries keeps its currency and percent mode (see
-  /// [BudgetPlans.locksSettingsOf]).
+  /// the middle of the viewed period. Other budgets are saved as they are.
+  /// Whatever its type, a budget whose plan has entries keeps its currency
+  /// and percent mode (see [BudgetPlans.locksSettingsOf]).
+  ///
+  /// A budget's type, periodic or custom, is fixed at its creation (spec
+  /// #2): an [edited] budget of the other type throws a
+  /// [BudgetTypeChangeRefused] and nothing is saved.
   Future<int> saveEditedBudget(Budget edited,
-      {GlobalAmountChange? change, DateTime? now}) async {
-    return transaction(() async {
+      {GlobalAmountChange? change, DateTime? now}) {
+    Future<int> save() async {
       final stored = await getBudgetInstance(edited.budgetPk);
+      if (_isCustom(edited) != _isCustom(stored)) {
+        throw BudgetTypeChangeRefused(edited.reoccurrence);
+      }
       var budget = edited;
       if (BudgetPlans(await _liveEntries(stored.budgetPk))
           .locksSettingsOf(stored)) {
@@ -60,7 +66,6 @@ extension BudgetPlanStore on FinanceDatabase {
             walletFk: stored.walletFk,
             isAbsoluteSpendingLimit: stored.isAbsoluteSpendingLimit);
       }
-      // A budget becoming recurring takes its amount as base, as on creation.
       if (!budgetUsesPlan(budget) || !budgetUsesPlan(stored)) {
         return createOrUpdateBudget(budget);
       }
@@ -72,7 +77,11 @@ extension BudgetPlanStore on FinanceDatabase {
         await setGlobalAmount(budget, period, change.amount, change.scope);
       }
       return result;
-    });
+    }
+
+    // Saving a shared budget awaits Firestore (createOrUpdateBudget): inside
+    // a local transaction, every other write would wait for Firebase.
+    return edited.sharedKey != null ? save() : transaction(save);
   }
 
   /// Sets the montant global of [budget] to [amount] for [period] only, or
@@ -362,6 +371,17 @@ PlanEntryFacts _facts(PlanEntry e) => (
       amount: e.amount,
       modified: e.dateTimeModified,
     );
+
+/// Thrown by [BudgetPlanStore.saveEditedBudget] when an edited budget
+/// would switch between periodic and custom.
+class BudgetTypeChangeRefused extends ArgumentError {
+  BudgetTypeChangeRefused(BudgetReoccurence? reoccurrence)
+      : super.value(reoccurrence, 'edited.reoccurrence',
+            "A budget can't switch between periodic and custom");
+}
+
+bool _isCustom(Budget budget) =>
+    budget.reoccurrence == BudgetReoccurence.custom;
 
 BudgetPeriodRange _range(DateTimeRange period) =>
     (start: period.start, end: period.end);
