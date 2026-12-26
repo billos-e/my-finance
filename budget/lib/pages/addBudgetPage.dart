@@ -48,6 +48,7 @@ import 'package:budget/widgets/sliverStickyLabelDivider.dart';
 import 'package:budget/widgets/tappableTextEntry.dart';
 import 'package:budget/database/budgetPlanStore.dart';
 import 'package:budget/struct/budgetPlan.dart';
+import 'package:budget/widgets/budgetTypeLock.dart';
 import 'package:budget/widgets/planChangeScopePopup.dart';
 import 'package:budget/widgets/watchBudgetPlans.dart';
 import 'package:budget/widgets/planLockMessages.dart';
@@ -846,6 +847,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                             .locksSettingsOf(widget.budget!)
                     ? planLockMessage(context, PlanLockedSetting.currency)
                     : null,
+                lockBudgetType: widget.budget != null,
               ),
               SizedBox(height: 10),
             ],
@@ -1498,6 +1500,7 @@ class BudgetDetails extends StatefulWidget {
     this.afterAmountEnteredDismissed,
     this.showCurrentPeriod = false,
     this.walletLockedMessage,
+    this.lockBudgetType = false,
   });
   final Function determineBottomButton;
   final Function(double, String) setSelectedAmount;
@@ -1516,6 +1519,9 @@ class BudgetDetails extends StatefulWidget {
   final bool showCurrentPeriod;
   // When set, the currency can't be changed and this message says why.
   final String? walletLockedMessage;
+  // When true, only recurrences of the same type, periodic or custom, are
+  // offered (see widgets/budgetTypeLock.dart).
+  final bool lockBudgetType;
   @override
   State<BudgetDetails> createState() => _BudgetDetailsState();
 }
@@ -1655,8 +1661,13 @@ class _BudgetDetailsState extends State<BudgetDetails> {
       context,
       PopupFramework(
         title: "select-period".tr(),
+        subtitle: widget.lockBudgetType ? budgetTypeLockMessage(context) : null,
         child: RadioItems(
-          items: ["Custom", "Daily", "Weekly", "Monthly", "Yearly"],
+          items: widget.lockBudgetType
+              ? recurrencesKeepingType(
+                  ["Custom", "Daily", "Weekly", "Monthly", "Yearly"],
+                  selectedRecurrence)
+              : ["Custom", "Daily", "Weekly", "Monthly", "Yearly"],
           initial: selectedRecurrence,
           displayFilter: (item) {
             return item.toString().toLowerCase().tr();

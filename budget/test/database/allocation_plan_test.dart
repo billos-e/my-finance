@@ -412,29 +412,27 @@ void main() {
     expect(await db.getAllocation(budget, 'transport', month(2026, 3)), isNull);
   });
 
-  test('a round trip through custom can\'t bypass the locks', () async {
+  test('a custom budget left with plan entries keeps its locks', () async {
     final budget = await createBudget(amount: 100000, percent: true);
     await db.setAllocation(budget, 'transport', month(2026, 1), 20,
         PlanChangeScope.fromThisPeriodOn);
-
-    await db.saveEditedBudget(budget.copyWith(
-        reoccurrence: const Value(BudgetReoccurence.custom),
-        walletFk: 'autre'));
+    // Made custom before a budget's type was fixed at its creation.
+    await db.update(db.budgets).replace(
+        budget.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
     final custom = await db.getBudgetInstance('courses');
-    expect(custom.walletFk, budget.walletFk);
+
+    await db.saveEditedBudget(
+        custom.copyWith(walletFk: 'autre', isAbsoluteSpendingLimit: true));
+
+    final saved = await db.getBudgetInstance('courses');
+    expect(saved.walletFk, budget.walletFk);
+    expect(saved.isAbsoluteSpendingLimit, false);
     expect(
         (await db.switchPercentMode(
-                custom, AllWallets(list: [], indexedByPk: {}),
+                saved, AllWallets(list: [], indexedByPk: {}),
                 toAmounts: true))
             ?.block,
         PercentSwitchBlock.lockedBudget);
-    await db.saveEditedBudget(
-        custom.copyWith(reoccurrence: const Value(BudgetReoccurence.monthly)));
-
-    final back = await db.getBudgetInstance('courses');
-    expect(back.walletFk, budget.walletFk);
-    expect(back.isAbsoluteSpendingLimit, false);
-    expect(await allocation(back, 'transport', month(2026, 3)), 20000);
   });
 
   test('a shared budget keeps Cashew\'s subcategory percentage of the global',

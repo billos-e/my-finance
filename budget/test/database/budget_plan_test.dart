@@ -454,20 +454,5 @@ void main() {
               saved, range(DateTime(2026, 2, 1), DateTime(2026, 2, 28))),
           65000);
     });
-
-    test('a custom budget becoming monthly takes its amount as base', () async {
-      final budget = await createBudget(
-        amount: 50000,
-        reoccurrence: BudgetReoccurence.custom,
-        startDate: DateTime(2026, 1, 1),
-        endDate: DateTime(2026, 1, 31),
-      );
-
-      await db.saveEditedBudget(budget.copyWith(
-          amount: 80000, reoccurrence: const Value(BudgetReoccurence.monthly)));
-
-      final saved = await db.getBudgetInstance('courses');
-      expect(await db.getGlobalAmount(saved, month(2026, 5)), 80000);
-    });
   });
 }

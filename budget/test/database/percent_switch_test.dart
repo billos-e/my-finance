@@ -452,7 +452,8 @@ void main() {
       final budget = await createBudget(percent: true);
       await db.setAllocation(
           budget, 'transport', month(1), 20, PlanChangeScope.fromThisPeriodOn);
-      await db.saveEditedBudget(
+      // Made custom before a budget's type was fixed at its creation.
+      await db.update(db.budgets).replace(
           budget.copyWith(reoccurrence: const Value(BudgetReoccurence.custom)));
 
       await expectRefused(PercentSwitchBlock.lockedBudget);
