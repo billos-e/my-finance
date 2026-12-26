@@ -203,15 +203,38 @@ void main() {
     expect(january.isExcess, isFalse);
   });
 
-  test(
-      'in amounts, a subcategory counts for nothing even if its parent has '
-      'no allocation', () async {
-    final budget = await createBudget();
-    await createCategory('carburant', parent: 'transport');
-    await db.setAllocation(budget, 'carburant', month(2026, 1), 20000,
-        PlanChangeScope.fromThisPeriodOn);
+  group('a category without allocation counts its subcategories\' instead', () {
+    setUp(() => createCategory('restaurants', parent: 'nourriture'));
 
-    expect((await balance(month(2026, 1))).allocated, 0);
+    test('Food none, Restaurants 20 000: 80 000 à répartir', () async {
+      final budget = await createBudget();
+      await db.setAllocation(budget, 'restaurants', month(2026, 1), 20000,
+          PlanChangeScope.fromThisPeriodOn);
+
+      expect((await balance(month(2026, 1))).remaining, 80000);
+    });
+
+    test('Food 30 000 with Restaurants 20 000: 70 000 à répartir', () async {
+      final budget = await createBudget();
+      await db.setAllocation(budget, 'nourriture', month(2026, 1), 30000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(budget, 'restaurants', month(2026, 1), 20000,
+          PlanChangeScope.fromThisPeriodOn);
+
+      expect((await balance(month(2026, 1))).remaining, 70000);
+    });
+
+    test('once Food stops, Restaurants counts', () async {
+      final budget = await createBudget();
+      await db.setAllocation(budget, 'nourriture', month(2026, 1), 30000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.setAllocation(budget, 'restaurants', month(2026, 1), 20000,
+          PlanChangeScope.fromThisPeriodOn);
+      await db.stopAllocation(budget, 'nourriture', month(2026, 4));
+
+      expect((await balance(month(2026, 3))).allocated, 30000);
+      expect((await balance(month(2026, 4))).allocated, 20000);
+    });
   });
 
   test('Cashew\'s base limits are allocations of every period', () async {

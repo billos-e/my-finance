@@ -16,8 +16,8 @@ class PlanBalance {
 
   final double globalAmount;
 
-  /// The sum of the allocations of the main categories: a subcategory's
-  /// allocation lives inside its parent's.
+  /// The sum of the allocations, each counted once: a main category's, or,
+  /// for a main category without allocation, its subcategories'.
   final double allocated;
   final String walletFk;
 
@@ -31,7 +31,8 @@ class PlanBalance {
 
 /// The balance of a period whose montant global is [globalAmount], with the
 /// period's [allocations] (amounts already resolved, percentages converted).
-/// Only main categories count; a category without allocation is absent and
+/// A subcategory's allocation lives inside its parent's, so it counts only
+/// when its parent has none; a category without allocation is absent and
 /// counts for nothing. [inBudgetCurrency] converts an allocation's amount to
 /// the currency of [walletFk], the budget's.
 PlanBalance balanceOfPeriod({
@@ -39,12 +40,20 @@ PlanBalance balanceOfPeriod({
   required String walletFk,
   required Iterable<PeriodAllocation> allocations,
   required double Function(PeriodAllocation allocation) inBudgetCurrency,
-}) =>
-    PlanBalance(
-      globalAmount: globalAmount,
-      allocated: allocations
-          .where((a) =>
-              a.mainCategoryPk == null || a.mainCategoryPk == a.categoryPk)
-          .fold(0.0, (sum, a) => sum + inBudgetCurrency(a)),
-      walletFk: walletFk,
-    );
+}) {
+  final allocated = {for (final a in allocations) a.categoryPk};
+  bool counts(PeriodAllocation a) {
+    final parentPk = a.mainCategoryPk;
+    return parentPk == null ||
+        parentPk == a.categoryPk ||
+        !allocated.contains(parentPk);
+  }
+
+  return PlanBalance(
+    globalAmount: globalAmount,
+    allocated: allocations
+        .where(counts)
+        .fold(0.0, (sum, a) => sum + inBudgetCurrency(a)),
+    walletFk: walletFk,
+  );
+}

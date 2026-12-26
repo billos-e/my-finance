@@ -20,7 +20,7 @@ import 'package:provider/provider.dart';
 /// currency. In percent mode ([inAmounts] false) the allocations are still
 /// compared through their resolved amounts, shown as a share of the montant
 /// global.
-class PlanBalanceHeader extends StatelessWidget {
+class PlanBalanceHeader extends StatefulWidget {
   const PlanBalanceHeader({
     required this.budgetPk,
     required this.period,
@@ -33,11 +33,39 @@ class PlanBalanceHeader extends StatelessWidget {
   final bool inAmounts;
 
   @override
+  State<PlanBalanceHeader> createState() => _PlanBalanceHeaderState();
+}
+
+class _PlanBalanceHeaderState extends State<PlanBalanceHeader> {
+  // Created again only when the budget, the period or the wallets change.
+  Stream<PlanBalance?>? balances;
+  ({String budgetPk, DateTimeRange period, AllWallets allWallets})? inputs;
+
+  Stream<PlanBalance?> balancesFor(AllWallets allWallets) {
+    final current = (
+      budgetPk: widget.budgetPk,
+      period: widget.period,
+      allWallets: allWallets,
+    );
+    final previous = inputs;
+    if (balances == null ||
+        previous == null ||
+        previous.budgetPk != current.budgetPk ||
+        previous.period != current.period ||
+        !identical(previous.allWallets, current.allWallets)) {
+      inputs = current;
+      balances = database.watchPlanBalance(widget.budgetPk, widget.period,
+          allWallets: allWallets);
+    }
+    return balances!;
+  }
+
+  @override
   Widget build(BuildContext context) {
     AllWallets allWallets = Provider.of<AllWallets>(context);
+    bool inAmounts = widget.inAmounts;
     return StreamBuilder<PlanBalance?>(
-      stream:
-          database.watchPlanBalance(budgetPk, period, allWallets: allWallets),
+      stream: balancesFor(allWallets),
       builder: (context, snapshot) {
         PlanBalance? balance = snapshot.data;
         if (balance == null) return SizedBox.shrink();
