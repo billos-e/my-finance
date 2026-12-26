@@ -6,7 +6,7 @@ My Finance (`com.billose.myfinance`) uses its own Firebase project, `my-finance-
 
 1. Create a Firebase project on the free Spark plan and enable Google sign-in (Authentication).
 2. Register an Android app with your applicationId and the SHA-1 of every key that signs your APKs (`cd budget/android && ./gradlew signingReport`). Register a web app.
-3. The consent screen needs `drive.appdata` (backups and sync), plus `drive.file` only if you upload transaction attachments. My Finance never asks for Gmail.
+3. The consent screen needs only `drive.appdata` (backups and sync). Gmail reading and attachment uploads are switched off in `budget/lib/struct/googleAccess.dart`.
 4. Download the Android `google-services.json` and save the web app's `firebaseConfig` object as JSON in `firebase-web-config.json`. Put both in `.secrets/firebase/` at the repo root, which git ignores.
 5. If your project differs, replace `my-finance-billos` in `budget/.firebaserc`, `budget/firebase.json` and the `my-finance-billos.web.app` links. If your applicationId differs, replace `com.billose.myfinance` everywhere under `budget/android/app/` (`build.gradle`, the manifests' `package` and the Kotlin `package` lines): home-screen widgets look up their classes under the applicationId.
 
