@@ -15,6 +15,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/planBalanceLabels.dart';
 import 'package:budget/widgets/planChangeScopePopup.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -79,7 +80,10 @@ void openAllocationEditor(
     context,
     PopupFramework(
       title: "enter-limit".tr(),
-      subtitle: category.name,
+      // Says whether the period's prévu is ponctuelle or récurrente.
+      subtitle: usesPlan && allocation != null
+          ? category.name + " · " + planOriginLabel(context, allocation.origin)
+          : category.name,
       hasPadding: isAbsoluteSpendingLimit == false,
       icon: CategoryIcon(
         categoryPk: category.categoryPk,
