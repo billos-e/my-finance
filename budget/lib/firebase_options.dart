@@ -12,15 +12,20 @@ class DefaultFirebaseOptions {
   static const String googleWebClientId =
       String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
 
-  static FirebaseOptions get web {
-    const apiKey = String.fromEnvironment('FIREBASE_API_KEY');
-    if (apiKey.isEmpty) {
-      throw StateError('Missing Firebase web config: build with '
+  static const String _apiKey = String.fromEnvironment('FIREBASE_API_KEY');
+
+  /// Why the web build cannot start Firebase, or null when its config is set.
+  static String? get missingWebConfig => _apiKey.isEmpty
+      ? 'Missing Firebase web config: build with '
           '--dart-define-from-file=firebase-config.json '
-          '(see docs/firebase-config.md).');
-    }
+          '(see docs/firebase-config.md).'
+      : null;
+
+  static FirebaseOptions get web {
+    final missing = missingWebConfig;
+    if (missing != null) throw StateError(missing);
     return const FirebaseOptions(
-      apiKey: apiKey,
+      apiKey: _apiKey,
       appId: String.fromEnvironment('FIREBASE_APP_ID'),
       messagingSenderId: String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID'),
       projectId: String.fromEnvironment('FIREBASE_PROJECT_ID'),
