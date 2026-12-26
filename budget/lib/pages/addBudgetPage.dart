@@ -259,16 +259,24 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
     print("Added budget");
-    int result = widget.budget == null
-        ? await database.createOrUpdateBudget(insert: true, createdBudget)
-        : await database.saveEditedBudget(createdBudget,
-            change: amountScope == null
-                ? null
-                : (
-                    viewedPeriod: editedPeriod!,
-                    amount: selectedAmount!,
-                    scope: amountScope,
-                  ));
+    final int result;
+    try {
+      result = widget.budget == null
+          ? await database.createOrUpdateBudget(insert: true, createdBudget)
+          : await database.saveEditedBudget(createdBudget,
+              change: amountScope == null
+                  ? null
+                  : (
+                      viewedPeriod: editedPeriod!,
+                      amount: selectedAmount!,
+                      scope: amountScope,
+                    ));
+    } on BudgetTypeChangeRefused {
+      // The budget's type changed meanwhile, e.g. through shared sync.
+      loadingIndeterminateKey.currentState?.setVisibility(false);
+      openBudgetTypeChangedPopup(context);
+      return;
+    }
     if (selectedShared == true &&
         widget.budget == null &&
         appStateSettings["sharedBudgets"] == true) {

@@ -54,7 +54,7 @@ void main() {
           startDate: DateTime(2026, 12, 1),
           endDate: DateTime(2026, 12, 31),
         )),
-        throwsArgumentError);
+        throwsA(isA<BudgetTypeChangeRefused>()));
 
     final saved = await db.getBudgetInstance('courses');
     expect(saved.reoccurrence, BudgetReoccurence.monthly);
@@ -73,7 +73,7 @@ void main() {
         db.saveEditedBudget(budget.copyWith(
             amount: 80000,
             reoccurrence: const Value(BudgetReoccurence.monthly))),
-        throwsArgumentError);
+        throwsA(isA<BudgetTypeChangeRefused>()));
 
     final saved = await db.getBudgetInstance('courses');
     expect(saved.reoccurrence, BudgetReoccurence.custom);

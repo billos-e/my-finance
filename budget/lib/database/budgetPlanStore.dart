@@ -48,15 +48,14 @@ extension BudgetPlanStore on FinanceDatabase {
   /// and percent mode (see [BudgetPlans.locksSettingsOf]).
   ///
   /// A budget's type, periodic or custom, is fixed at its creation (spec
-  /// #2): an [edited] budget of the other type throws an [ArgumentError] and
-  /// nothing is saved.
+  /// #2): an [edited] budget of the other type throws a
+  /// [BudgetTypeChangeRefused] and nothing is saved.
   Future<int> saveEditedBudget(Budget edited,
       {GlobalAmountChange? change, DateTime? now}) {
     Future<int> save() async {
       final stored = await getBudgetInstance(edited.budgetPk);
       if (_isCustom(edited) != _isCustom(stored)) {
-        throw ArgumentError.value(edited.reoccurrence, 'edited.reoccurrence',
-            "A budget can't switch between periodic and custom");
+        throw BudgetTypeChangeRefused(edited.reoccurrence);
       }
       var budget = edited;
       if (BudgetPlans(await _liveEntries(stored.budgetPk))
@@ -370,6 +369,14 @@ PlanEntryFacts _facts(PlanEntry e) => (
       amount: e.amount,
       modified: e.dateTimeModified,
     );
+
+/// Thrown by [BudgetPlanStore.saveEditedBudget] when an edited budget
+/// would switch between periodic and custom.
+class BudgetTypeChangeRefused extends ArgumentError {
+  BudgetTypeChangeRefused(BudgetReoccurence? reoccurrence)
+      : super.value(reoccurrence, 'edited.reoccurrence',
+            "A budget can't switch between periodic and custom");
+}
 
 bool _isCustom(Budget budget) =>
     budget.reoccurrence == BudgetReoccurence.custom;
