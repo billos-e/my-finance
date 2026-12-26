@@ -1,2 +1,5 @@
 # Miscellaneous
 /.vscode/
+
+# Local Google/Firebase config (issue #4) — not for git
+/.secrets/

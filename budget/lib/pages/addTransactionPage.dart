@@ -12,6 +12,7 @@ import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/sharedBudgetSettings.dart';
 import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/googleAccess.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
@@ -4395,6 +4396,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                   )
                 : getColor(context, "lightDarkAccent"),
           ),
+          if (attachmentUploadAvailable)
           LinkInNotes(
             color: (appStateSettings["materialYou"]
                 ? Theme.of(context).colorScheme.secondaryContainer
@@ -4534,7 +4536,8 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                           },
                           extraWidget: Row(
                             children: [
-                              if (link.contains("drive.google.com"))
+                              if (attachmentUploadAvailable &&
+                                  link.contains("drive.google.com"))
                                 Padding(
                                   padding: const EdgeInsetsDirectional.only(
                                       end: 3, start: 5),

@@ -35,6 +35,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'firebase_options.dart';
+import 'package:budget/widgets/missingFirebaseConfig.dart';
 import 'package:easy_localization/easy_localization.dart';
 
 // Requires hot restart when changed
@@ -45,6 +46,11 @@ bool allowDangerousDebugFlags = kDebugMode;
 void main() async {
   captureLogs(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    final missingFirebaseConfig =
+        kIsWeb ? DefaultFirebaseOptions.missingWebConfig : null;
+    if (missingFirebaseConfig != null) {
+      return showMissingFirebaseConfig(missingFirebaseConfig);
+    }
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );

@@ -6,6 +6,7 @@ import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/logging.dart';
+import 'package:budget/struct/googleAccess.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -303,35 +304,37 @@ class DebugPage extends StatelessWidget {
               ? Icons.format_color_text_outlined
               : Icons.format_color_text_rounded,
         ),
-        DangerousDebugFlag(
-          child: SettingsContainerSwitch(
-            onSwitched: (value) async {
-              updateSettings("emailScanning", value,
-                  updateGlobalState: false, pagesNeedingRefresh: [3]);
-            },
-            title: "Enable Email Scanning",
-            description: "Not verified by Google. Still in testing.",
-            initialValue: appStateSettings["emailScanning"] == true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.mark_email_unread_outlined
-                : Icons.mark_email_unread_rounded,
+        if (gmailFeatureAvailable)
+          DangerousDebugFlag(
+            child: SettingsContainerSwitch(
+              onSwitched: (value) async {
+                updateSettings("emailScanning", value,
+                    updateGlobalState: false, pagesNeedingRefresh: [3]);
+              },
+              title: "Enable Email Scanning",
+              description: "Not verified by Google. Still in testing.",
+              initialValue: appStateSettings["emailScanning"] == true,
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.mark_email_unread_outlined
+                  : Icons.mark_email_unread_rounded,
+            ),
           ),
-        ),
-        DangerousDebugFlag(
-          child: SettingsContainerSwitch(
-            onSwitched: (value) async {
-              updateSettings("emailScanningPullToRefresh", value,
-                  pagesNeedingRefresh: [], updateGlobalState: false);
-            },
-            title: "Email Scanning Pull to Refresh",
-            description: "May increase API usage",
-            initialValue:
-                appStateSettings["emailScanningPullToRefresh"] == true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.mark_email_unread_outlined
-                : Icons.mark_email_unread_rounded,
+        if (gmailFeatureAvailable)
+          DangerousDebugFlag(
+            child: SettingsContainerSwitch(
+              onSwitched: (value) async {
+                updateSettings("emailScanningPullToRefresh", value,
+                    pagesNeedingRefresh: [], updateGlobalState: false);
+              },
+              title: "Email Scanning Pull to Refresh",
+              description: "May increase API usage",
+              initialValue:
+                  appStateSettings["emailScanningPullToRefresh"] == true,
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.mark_email_unread_outlined
+                  : Icons.mark_email_unread_rounded,
+            ),
           ),
-        ),
         DangerousDebugFlag(
           child: SettingsContainerSwitch(
             onSwitched: (value) async {

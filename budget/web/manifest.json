@@ -1,6 +1,6 @@
 {
-    "name": "Cashew",
-    "short_name": "Cashew",
+    "name": "My Finance",
+    "short_name": "My Finance",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#ffffff",

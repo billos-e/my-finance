@@ -1,4 +1,4 @@
-package com.budget.tracker_app
+package com.billose.myfinance
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 
