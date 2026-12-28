@@ -1,3 +1,4 @@
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
@@ -458,7 +459,7 @@ class _HomePageRatingBoxState extends State<HomePageRatingBox> {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return SizedBox.shrink();
+    if (kIsWeb || !ratingAvailable) return SizedBox.shrink();
     return AnimatedSizeSwitcher(
       child: hidden
           ? Container(

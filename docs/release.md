@@ -35,4 +35,6 @@ npx firebase-tools@16 deploy --only hosting
 
 `npx` fetches the Firebase CLI into npm's cache; it needs Node.js 22 or later and installs nothing globally. `login` opens a browser for the Google account that owns the Firebase project; it is needed once per machine. `deploy` builds the PWA (`predeploy` in `firebase.json`) and publishes `build/web` to https://my-finance-billos.web.app.
 
+The deploy also publishes `web/.well-known/assetlinks.json`. With it, Android opens `https://my-finance-billos.web.app/addTransaction…` links straight in the release APK (`autoVerify` in the manifest). It lists the release key's SHA-256: update it if that key changes. Debug builds are not verified and show a chooser.
+
 Before the first Google sign-in on the PWA, add `https://my-finance-billos.web.app` and `https://my-finance-billos.firebaseapp.com` to the authorized JavaScript origins of the web OAuth client (Google Cloud console, APIs & Services, Credentials).

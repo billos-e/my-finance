@@ -1,24 +1,29 @@
 import csv
 import json
 import os
-import requests
+import sys
 
-dir_path = os.path.dirname(os.path.realpath(__file__)) + "\\"
+dir_path = os.path.dirname(os.path.realpath(__file__)) + os.sep
 
 csv_file_name = 'translations.csv'
 
 google_sheets_url = 'https://docs.google.com/spreadsheets/d/1QQqt28cmrby6JqxLm-oxUXCuM3alniLJ6IRhcPJDOtk/gviz/tq?tqx=out:csv'
 
-print("Downloading CSV...")
+# My Finance: the sheet is Cashew's and would overwrite this fork's edits to
+# translations.csv, so it is only downloaded on request (--download).
+if "--download" in sys.argv:
+    import requests
 
-response = requests.get(google_sheets_url)
+    print("Downloading CSV...")
 
-if response.status_code == 200:
-    with open(dir_path + csv_file_name, 'wb') as csv_file:
-        csv_file.write(response.content)
-    print('CSV file downloaded successfully')
-else:
-    print('Failed to download CSV - status code: ', response.status_code)
+    response = requests.get(google_sheets_url)
+
+    if response.status_code == 200:
+        with open(dir_path + csv_file_name, 'wb') as csv_file:
+            csv_file.write(response.content)
+        print('CSV file downloaded successfully')
+    else:
+        print('Failed to download CSV - status code: ', response.status_code)
 
 print("Reading", dir_path + csv_file_name)
 

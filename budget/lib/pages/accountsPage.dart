@@ -1,3 +1,4 @@
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
@@ -349,10 +350,10 @@ class AccountsPageState extends State<AccountsPage> {
                                   vertical: 20, horizontal: 7),
                               child: Tappable(
                                 borderRadius: 15,
-                                onTap: () {
-                                  openUrl(
-                                      "https://cashewapp.web.app/policy.html");
-                                },
+                                onTap: cashewHelpLinksAvailable
+                                    ? () => openUrl(
+                                        "https://cashewapp.web.app/policy.html")
+                                    : null,
                                 child: Padding(
                                   padding:
                                       const EdgeInsetsDirectional.symmetric(

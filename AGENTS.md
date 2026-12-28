@@ -8,6 +8,10 @@ Run `flutter test` in `budget/`; database tests use `test/helpers/in_memory_data
 
 Firebase config files stay out of git; building the APK or PWA needs them. See `docs/firebase-config.md`.
 
+Translations come from `budget/assets/translations/translations.csv`: edit it, then run `python3 generate-translations.py` in that folder to rewrite `generated/*.json`. Its `--download` flag replaces the CSV with Cashew's spreadsheet and drops My Finance's edits. Strings that My Finance adds live in Dart next to their widget.
+
+Cashew's store, rating and help-site features are hidden by the switches in `budget/lib/struct/myFinanceIdentity.dart`; the code stays for upstream merges.
+
 ## Agent skills
 
 ### Issue tracker
