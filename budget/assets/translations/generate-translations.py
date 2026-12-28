@@ -1,7 +1,6 @@
 import csv
 import json
 import os
-import requests
 import sys
 
 dir_path = os.path.dirname(os.path.realpath(__file__)) + os.sep
@@ -13,6 +12,8 @@ google_sheets_url = 'https://docs.google.com/spreadsheets/d/1QQqt28cmrby6JqxLm-o
 # My Finance: the sheet is Cashew's and would overwrite this fork's edits to
 # translations.csv, so it is only downloaded on request (--download).
 if "--download" in sys.argv:
+    import requests
+
     print("Downloading CSV...")
 
     response = requests.get(google_sheets_url)

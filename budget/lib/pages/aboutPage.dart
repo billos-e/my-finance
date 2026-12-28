@@ -114,14 +114,12 @@ class AboutPageState extends State<AboutPage> {
         padding:
             const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 5),
         child: Tappable(
-          onTap: () {
-            if (cashewHelpLinksAvailable)
-              openUrl('mailto:dapperappdeveloper@gmail.com');
-          },
-          onLongPress: () {
-            if (cashewHelpLinksAvailable)
-              copyToClipboard("dapperappdeveloper@gmail.com");
-          },
+          onTap: cashewHelpLinksAvailable
+              ? () => openUrl('mailto:dapperappdeveloper@gmail.com')
+              : null,
+          onLongPress: cashewHelpLinksAvailable
+              ? () => copyToClipboard("dapperappdeveloper@gmail.com")
+              : null,
           color: containerColor,
           borderRadius: getPlatform() == PlatformOS.isIOS ? 10 : 15,
           child: Padding(

@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -268,6 +269,8 @@ class SuggestIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The suggestion goes to the same Firestore collection as the feedback form.
+    if (!ratingAvailable) return SizedBox.shrink();
     return Tappable(
       onTap: () {
         openBottomSheet(

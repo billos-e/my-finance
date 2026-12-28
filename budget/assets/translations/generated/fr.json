@@ -1063,7 +1063,7 @@
   "total-offset-description": "Compenser le total du prêt en entrant un montant. Utile si le prêt a accumulé des intérêts ou d'autres personnes non comptabilisées pour augmenter le total.",
   "advanced-automation": "Automatisation avancée",
   "deep-linking": "Liens d'application",
-  "deep-linking-description": "Automatisez l'insertion des transactions à l'aide des URL de l'application. Appuyez pour en savoir plus et affichez la documentation.",
+  "deep-linking-description": "Automatisez l'insertion des transactions à l'aide des URL de l'application.",
   "added-transaction": "Transaction supplémentaire",
   "custom-format": "Format personnalisé",
   "delimiter": "Délimiteur",

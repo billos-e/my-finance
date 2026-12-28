@@ -1063,7 +1063,7 @@
   "total-offset-description": "Offset the total of the loan by entering an amount. Useful if the loan has accumulated interest or other unaccounted for costs increasing the total.",
   "advanced-automation": "Advanced Automation",
   "deep-linking": "App Links",
-  "deep-linking-description": "Automate the insertion of transactions using app URLs. Tap to learn more and view the documentation.",
+  "deep-linking-description": "Automate the insertion of transactions using app URLs.",
   "added-transaction": "Added Transaction",
   "custom-format": "Custom Format",
   "delimiter": "Delimiter",
