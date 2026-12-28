@@ -23,4 +23,6 @@ The tool writes `android/app/google-services.json` (read by Android) and `fireba
 
 For Google sign-in on the web, the web OAuth client (auto-created by Firebase) must list your hosting domains and `http://localhost:<port>` under authorized JavaScript origins in the Google Cloud console.
 
+Signed release APK and PWA deployment: `docs/release.md`.
+
 iOS is not built: its Firebase options and OAuth URL scheme are placeholders.

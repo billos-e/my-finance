@@ -73,7 +73,9 @@ android {
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // Without android/key.properties, release builds are debug-signed
+            // (docs/release.md).
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 }
