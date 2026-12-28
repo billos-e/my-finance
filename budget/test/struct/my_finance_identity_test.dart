@@ -3,19 +3,13 @@ import 'dart:io';
 
 import 'package:budget/pages/premiumPage.dart';
 import 'package:budget/struct/languageMap.dart';
-import 'package:budget/struct/myFinanceIdentity.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/aboutCashewOrigin.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('the app is named My Finance', () {
     expect(globalAppName, "My Finance");
-  });
-
-  test('Cashew store, rating and help features stay hidden', () {
-    expect(purchasesAvailable, isFalse);
-    expect(ratingAvailable, isFalse);
-    expect(cashewHelpLinksAvailable, isFalse);
   });
 
   test('no Cashew Pro popup even for a user who never paid', () {

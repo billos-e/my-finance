@@ -9,6 +9,7 @@ import 'package:budget/pages/onBoardingPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/myFinanceIdentity.dart';
+import 'package:budget/widgets/aboutCashewOrigin.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -1012,7 +1013,7 @@ class AboutDeepLinking extends StatelessWidget {
       title: "deep-linking".tr(),
       showLink: false,
       link: cashewHelpLinksAvailable
-          ? "https://github.com/jameskokoska/Cashew?tab=readme-ov-file#app-links"
+          ? "$cashewRepoUrl?tab=readme-ov-file#app-links"
           : null,
       list: [
         "deep-linking-description".tr(),

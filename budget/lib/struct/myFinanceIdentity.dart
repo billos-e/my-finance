@@ -18,20 +18,3 @@ const bool ratingAvailable = false;
 /// Cashew's website (FAQ, privacy policy, app links docs) and its developer's
 /// email address.
 const bool cashewHelpLinksAvailable = false;
-
-// Kept here rather than in Cashew's generated translation files.
-typedef CashewOriginStrings = ({String basedOnCashew, String cashewTeam});
-const Map<String, CashewOriginStrings> _originStrings = {
-  "en": (
-    basedOnCashew: "Based on Cashew, under the GPL-3.0 license",
-    cashewTeam: "Cashew's development team",
-  ),
-  "fr": (
-    basedOnCashew: "Basé sur Cashew, sous licence GPL-3.0",
-    cashewTeam: "Équipe de développement de Cashew",
-  ),
-};
-
-/// The About page's mention of the project's origin, which must stay visible.
-CashewOriginStrings cashewOriginStrings(String languageCode) =>
-    _originStrings[languageCode] ?? _originStrings["en"]!;
