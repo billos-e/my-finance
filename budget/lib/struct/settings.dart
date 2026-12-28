@@ -1,3 +1,4 @@
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -346,6 +347,7 @@ class TranslationsHelp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!cashewHelpLinksAvailable) return SizedBox.shrink();
     return Tappable(
       onTap: () {
         openUrl('mailto:dapperappdeveloper@gmail.com');

@@ -4,8 +4,9 @@ import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:budget/struct/myFinanceIdentity.dart';
 
-String globalAppName = "Cashew";
+String globalAppName = myFinanceAppName;
 
 Map<String, dynamic> languageNamesJSON = {};
 loadLanguageNamesJSON() async {

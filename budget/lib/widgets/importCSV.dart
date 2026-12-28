@@ -1,3 +1,4 @@
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'dart:convert';
 
 import 'package:budget/colors.dart';
@@ -236,7 +237,8 @@ class _ImportCSVState extends State<ImportCSV> {
         context,
         PopupFramework(
           hasPadding: false,
-          outsideExtraWidget: appStateSettings["showFAQAndHelpLink"] == true
+          outsideExtraWidget: cashewHelpLinksAvailable &&
+                  appStateSettings["showFAQAndHelpLink"] == true
               ? OutsideExtraWidgetIconButton(
                   iconData: appStateSettings["outlinedIcons"]
                       ? Icons.live_help_outlined
@@ -831,7 +833,7 @@ Future saveSampleCSV({required BuildContext boxContext}) async {
       "",
     ]);
     String csv = ListToCsvConverter().convert(csvData);
-    String fileName = "cashew-import-template" +
+    String fileName = "my-finance-import-template" +
         DateTime.now().millisecondsSinceEpoch.toString() +
         ".csv";
     return saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);

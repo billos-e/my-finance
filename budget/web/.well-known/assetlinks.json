@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.billose.myfinance",
+      "sha256_cert_fingerprints": [
+        "39:9C:98:18:9C:F4:7E:16:FE:F0:A1:5F:EB:D3:5E:E7:F0:85:FA:33:3D:49:04:01:B1:1B:DA:B7:40:38:9E:BA"
+      ]
+    }
+  }
+]

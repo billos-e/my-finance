@@ -8,6 +8,7 @@ import 'package:budget/pages/detailedChangelogPage.dart';
 import 'package:budget/pages/onBoardingPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/languageMap.dart';
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -100,7 +101,7 @@ class AboutPageState extends State<AboutPage> {
             const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 7),
         child: Center(
           child: TextFont(
-            text: "development-team".tr(),
+            text: cashewOriginStrings(context.locale.languageCode).cashewTeam,
             fontSize: 20,
             fontWeight: FontWeight.bold,
             textAlign: TextAlign.center,
@@ -113,10 +114,12 @@ class AboutPageState extends State<AboutPage> {
             const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 5),
         child: Tappable(
           onTap: () {
-            openUrl('mailto:dapperappdeveloper@gmail.com');
+            if (cashewHelpLinksAvailable)
+              openUrl('mailto:dapperappdeveloper@gmail.com');
           },
           onLongPress: () {
-            copyToClipboard("dapperappdeveloper@gmail.com");
+            if (cashewHelpLinksAvailable)
+              copyToClipboard("dapperappdeveloper@gmail.com");
           },
           color: containerColor,
           borderRadius: getPlatform() == PlatformOS.isIOS ? 10 : 15,
@@ -140,13 +143,14 @@ class AboutPageState extends State<AboutPage> {
                   textAlign: TextAlign.center,
                   maxLines: 5,
                 ),
-                TextFont(
-                  text: "dapperappdeveloper@gmail.com",
-                  fontSize: 16,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                  textColor: getColor(context, "textLight"),
-                ),
+                if (cashewHelpLinksAvailable)
+                  TextFont(
+                    text: "dapperappdeveloper@gmail.com",
+                    fontSize: 16,
+                    textAlign: TextAlign.center,
+                    maxLines: 5,
+                    textColor: getColor(context, "textLight"),
+                  ),
               ],
             ),
           ),
@@ -855,7 +859,7 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: true,
-              onTap: () => openUrl("https://github.com/jameskokoska/Cashew"),
+              onTap: () => openUrl(myFinanceRepoUrl),
               icon: MoreIcons.github,
               text: "app-is-open-source".tr(namedArgs: {"app": globalAppName}),
             ),
@@ -863,24 +867,37 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: true,
-              onTap: () => openUrl("https://cashewapp.web.app/faq.html"),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.live_help_outlined
-                  : Icons.live_help_rounded,
-              text: "guide-and-faq".tr(),
+              onTap: () => openUrl(cashewRepoUrl),
+              icon: MoreIcons.github,
+              text: cashewOriginStrings(context.locale.languageCode)
+                  .basedOnCashew,
             ),
             const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
-            _buildTappable(
-              context: context,
-              isExternalLink: false,
-              onTap: () =>
-                  openBottomSheet(context, RatingPopup(), fullSnap: true),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.rate_review_outlined
-                  : Icons.rate_review_rounded,
-              text: "feedback".tr(),
-            ),
-            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            if (cashewHelpLinksAvailable) ...[
+              _buildTappable(
+                context: context,
+                isExternalLink: true,
+                onTap: () => openUrl("https://cashewapp.web.app/faq.html"),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.live_help_outlined
+                    : Icons.live_help_rounded,
+                text: "guide-and-faq".tr(),
+              ),
+              const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            ],
+            if (ratingAvailable) ...[
+              _buildTappable(
+                context: context,
+                isExternalLink: false,
+                onTap: () =>
+                    openBottomSheet(context, RatingPopup(), fullSnap: true),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.rate_review_outlined
+                    : Icons.rate_review_rounded,
+                text: "feedback".tr(),
+              ),
+              const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            ],
             _buildTappable(
               context: context,
               isExternalLink: false,
@@ -901,16 +918,18 @@ class AboutLinks extends StatelessWidget {
               text: "view-app-intro".tr(),
             ),
             const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
-            _buildTappable(
-              context: context,
-              isExternalLink: true,
-              onTap: () => openUrl("http://cashewapp.web.app/policy.html"),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.policy_outlined
-                  : Icons.policy_rounded,
-              text: "privacy-policy".tr(),
-            ),
-            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            if (cashewHelpLinksAvailable) ...[
+              _buildTappable(
+                context: context,
+                isExternalLink: true,
+                onTap: () => openUrl("http://cashewapp.web.app/policy.html"),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.policy_outlined
+                    : Icons.policy_rounded,
+                text: "privacy-policy".tr(),
+              ),
+              const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            ],
             _buildTappable(
               context: context,
               isExternalLink: false,
@@ -992,8 +1011,9 @@ class AboutDeepLinking extends StatelessWidget {
     return AboutInfoBox(
       title: "deep-linking".tr(),
       showLink: false,
-      link:
-          "https://github.com/jameskokoska/Cashew?tab=readme-ov-file#app-links",
+      link: cashewHelpLinksAvailable
+          ? "https://github.com/jameskokoska/Cashew?tab=readme-ov-file#app-links"
+          : null,
       list: [
         "deep-linking-description".tr(),
       ],

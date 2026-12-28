@@ -1,3 +1,4 @@
+import 'package:budget/struct/myFinanceIdentity.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/aboutPage.dart';
@@ -100,7 +101,8 @@ class MoreActionsPageState extends State<MoreActionsPage> {
             showButtons: true,
             keepOutFirst: true,
             items: [
-              if (appStateSettings["showFAQAndHelpLink"] == true)
+              if (cashewHelpLinksAvailable &&
+                  appStateSettings["showFAQAndHelpLink"] == true)
                 DropdownItemMenu(
                   id: "open-faq",
                   label: "faq".tr(),
@@ -199,22 +201,23 @@ class MorePages extends StatelessWidget {
                   isOutlined: true,
                 ),
               ),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsetsDirectional.symmetric(
-                      vertical: 5, horizontal: 4),
-                  child: SettingsContainer(
-                    onTap: () {
-                      openBottomSheet(context, RatingPopup(), fullSnap: true);
-                    },
-                    title: "feedback".tr(),
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.rate_review_outlined
-                        : Icons.rate_review_rounded,
-                    isOutlined: true,
+              if (ratingAvailable)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.symmetric(
+                        vertical: 5, horizontal: 4),
+                    child: SettingsContainer(
+                      onTap: () {
+                        openBottomSheet(context, RatingPopup(), fullSnap: true);
+                      },
+                      title: "feedback".tr(),
+                      icon: appStateSettings["outlinedIcons"]
+                          ? Icons.rate_review_outlined
+                          : Icons.rate_review_rounded,
+                      isOutlined: true,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           Row(
